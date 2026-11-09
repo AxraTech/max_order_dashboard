@@ -2,10 +2,12 @@ import React, { useEffect, useState, useCallback } from 'react';
 import {
   Card, Typography, Table, Tag, Space, Button, Modal, Dropdown,
   Descriptions, Timeline, Empty, Input, Select, message, Popconfirm,
+  Form, InputNumber, Row, Col, Divider, Alert,
 } from 'antd';
 import {
   SearchOutlined, ReloadOutlined, EyeOutlined, CloseCircleOutlined,
   CheckCircleOutlined, MoreOutlined, FileExcelOutlined, EditOutlined,
+  PlusOutlined, DeleteOutlined, InfoCircleOutlined,
 } from '@ant-design/icons';
 import * as XLSX from 'xlsx';
 import dayjs from 'dayjs';
@@ -37,10 +39,16 @@ interface OrderRecord {
   id: string; orderNumber: string; status: OrderStatus;
   orderDate: string; totalAmount: number; subtotal: number; tax: number;
   discount: number; notes: string | null;
+  discountCategory?: string | null;
   manualDiscount?: number | null;
+  manualDiscountType?: string | null;
+  manualDiscountRate?: number | null;
   cashDownDiscount?: number | null;
   cashback?: number | null;
   partnerCommission?: number | null;
+  partnerCommissionCategory?: string | null;
+  partnerCommissionType?: string | null;
+  partnerCommissionRate?: number | null;
   paymentAmount?: number | null;
   paymentMethod?: string | null;
   paymentReference?: string | null;
@@ -74,6 +82,15 @@ export const Orders: React.FC = () => {
   const [selectedItemForBatch, setSelectedItemForBatch] = useState<any>(null);
   const [savingBatch, setSavingBatch] = useState(false);
   const { user } = useAuthStore();
+
+  // Edit Order Products states
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<OrderRecord | null>(null);
+  const [editForm] = Form.useForm();
+  const [catalogProducts, setCatalogProducts] = useState<any[]>([]);
+  const [productsLoading, setProductsLoading] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editCalculatedTotals, setEditCalculatedTotals] = useState({ subtotal: 0, total: 0 });
 
   const handleExportExcel = async () => {
     try {
@@ -227,6 +244,112 @@ export const Orders: React.FC = () => {
     } finally { setActionLoading(false); }
   };
 
+  const loadCatalogProducts = useCallback(async () => {
+    if (catalogProducts.length > 0) return;
+    try {
+      setProductsLoading(true);
+      const res = await api.get('/products', { params: { limit: 1000, isActive: 'true' } });
+      if (res.data.success && Array.isArray(res.data.data)) {
+        setCatalogProducts(res.data.data);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setProductsLoading(false);
+    }
+  }, [catalogProducts.length]);
+
+  const openEditOrderModal = async (record: OrderRecord) => {
+    setEditingOrder(record);
+    loadCatalogProducts();
+
+    const formItems = (record.items || []).map((it: any) => {
+      const isFoc = (it.focQty || 0) > 0 && (it.quantity || 0) === 0;
+      const isSample = (it.sampleQty || 0) > 0 && (it.quantity || 0) === 0;
+      const pId = it.productId || it.product?.id;
+      return {
+        productId: pId,
+        productName: it.product?.name || '',
+        sku: it.product?.sku || '',
+        itemType: isFoc ? 'FOC' : (isSample ? 'Sample' : 'Regular'),
+        quantity: isFoc ? (it.focQty || 1) : (isSample ? (it.sampleQty || 1) : (it.quantity || 1)),
+        unitPrice: isFoc || isSample ? 0 : Number(it.unitPrice || 0),
+        discount: Number(it.discount || 0),
+      };
+    });
+
+    editForm.setFieldsValue({
+      reason: '',
+      notes: record.notes || '',
+      deliveryAddress: record.deliveryAddress || '',
+      phone: record.phone || '',
+      items: formItems.length > 0 ? formItems : [{ itemType: 'Regular', quantity: 1, unitPrice: 0 }],
+    });
+
+    let sub = 0;
+    formItems.forEach((it: any) => {
+      if (it.itemType === 'Regular') {
+        sub += (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0);
+      }
+    });
+    setEditCalculatedTotals({ subtotal: sub, total: sub });
+    setEditModalOpen(true);
+  };
+
+  const handleEditFormChange = () => {
+    const values = editForm.getFieldsValue();
+    const items = values?.items || [];
+    let sub = 0;
+    items.forEach((it: any) => {
+      if (it && it.itemType === 'Regular') {
+        sub += (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0);
+      }
+    });
+    setEditCalculatedTotals({ subtotal: sub, total: sub });
+  };
+
+  const handleSaveEditOrder = async () => {
+    try {
+      const values = await editForm.validateFields();
+      if (!editingOrder) return;
+      if (!values.items || values.items.length === 0) {
+        message.error('Order must contain at least one product item');
+        return;
+      }
+
+      setSavingEdit(true);
+      const payload = {
+        reason: values.reason,
+        notes: values.notes,
+        deliveryAddress: values.deliveryAddress,
+        phone: values.phone,
+        items: values.items.map((it: any) => ({
+          productId: it.productId,
+          quantity: it.itemType === 'Regular' ? Number(it.quantity) : 0,
+          focQty: it.itemType === 'FOC' ? Number(it.quantity) : 0,
+          sampleQty: it.itemType === 'Sample' ? Number(it.quantity) : 0,
+          unitPrice: it.itemType === 'Regular' ? Number(it.unitPrice) : 0,
+          discount: Number(it.discount) || 0,
+        })),
+      };
+
+      const res = await api.put(`/orders/${editingOrder.id}`, payload);
+      if (res.data.success) {
+        message.success('Order products and status history updated successfully');
+        setEditModalOpen(false);
+        setEditingOrder(null);
+        fetchOrders();
+        if (detailOpen && detailOrder?.id === editingOrder.id) {
+          handleViewDetail(editingOrder.id);
+        }
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.message || err.message || 'Failed to update order');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const columns = [
     {
       title: 'Order #',
@@ -310,6 +433,11 @@ export const Orders: React.FC = () => {
       render: (_: any, r: OrderRecord) => {
         const items: Array<{ key: string; label: React.ReactNode; icon?: React.ReactNode; danger?: boolean }> = [];
         items.push({ key: 'view', icon: <EyeOutlined />, label: 'View Details' });
+
+        if (['SUBMITTED', 'DRAFT', 'PENDING', 'BRANCH_REVIEW'].includes(r.status) &&
+            ['SUPER_ADMIN', 'HQ_MANAGER', 'PURCHASE_ORDER', 'SR_ADMIN', 'BRANCH_MANAGER'].includes(user?.role?.name || '')) {
+          items.push({ key: 'edit_products', icon: <EditOutlined />, label: 'Edit Products' });
+        }
         
         if (['SUBMITTED', 'PENDING'].includes(r.status)) {
           if (['SUPER_ADMIN', 'HQ_MANAGER', 'PURCHASE_ORDER', 'SR_ADMIN'].includes(user?.role?.name || '')) {
@@ -334,6 +462,9 @@ export const Orders: React.FC = () => {
           switch (key) {
             case 'view':
               handleViewDetail(r.id);
+              break;
+            case 'edit_products':
+              openEditOrderModal(r);
               break;
             case 'po_accept':
             case 'bm_accept':
@@ -457,6 +588,19 @@ export const Orders: React.FC = () => {
         footer={
           detailOrder ? (
             <Space>
+              {['SUBMITTED', 'DRAFT', 'PENDING', 'BRANCH_REVIEW'].includes(detailOrder.status) &&
+               ['SUPER_ADMIN', 'HQ_MANAGER', 'PURCHASE_ORDER', 'SR_ADMIN', 'BRANCH_MANAGER'].includes(user?.role?.name || '') && (
+                <Button
+                  icon={<EditOutlined />}
+                  onClick={() => {
+                    setDetailOpen(false);
+                    openEditOrderModal(detailOrder);
+                  }}
+                  style={{ borderColor: '#4F46E5', color: '#4F46E5', fontWeight: 600 }}
+                >
+                  Edit Products
+                </Button>
+              )}
               {['SUBMITTED', 'PENDING'].includes(detailOrder.status) &&
                ['SUPER_ADMIN', 'HQ_MANAGER', 'PURCHASE_ORDER', 'SR_ADMIN'].includes(user?.role?.name || '') && (
                 <Button
@@ -532,8 +676,12 @@ export const Orders: React.FC = () => {
                 </Descriptions.Item>
               )}
               {Number(detailOrder.manualDiscount || 0) > 0 && (
-                <Descriptions.Item label="Manual Discount">
+                <Descriptions.Item label={
+                  detailOrder.discountCategory === 'TRADE_DISCOUNT' ? 'Trade Discount' :
+                  detailOrder.discountCategory === 'TMA_DISCOUNT' ? 'TMA Discount' : 'Discount'
+                }>
                   -{Math.round(Number(detailOrder.manualDiscount)).toLocaleString()} {CURRENCY.symbol}
+                  {detailOrder.manualDiscountType === 'PERCENTAGE' && detailOrder.manualDiscountRate ? ` (${detailOrder.manualDiscountRate}%)` : ''}
                 </Descriptions.Item>
               )}
               {Number(detailOrder.cashDownDiscount || 0) > 0 && (
@@ -548,8 +696,9 @@ export const Orders: React.FC = () => {
                 </Descriptions.Item>
               )}
               {Number(detailOrder.partnerCommission || 0) > 0 && (
-                <Descriptions.Item label="Partner Coms">
+                <Descriptions.Item label={detailOrder.partnerCommissionCategory === 'DELIVERY' ? 'Delivery' : 'Partner Coms'}>
                   -{Math.round(Number(detailOrder.partnerCommission)).toLocaleString()} {CURRENCY.symbol}
+                  {detailOrder.partnerCommissionType === 'PERCENTAGE' && detailOrder.partnerCommissionRate ? ` (${detailOrder.partnerCommissionRate}%)` : ''}
                 </Descriptions.Item>
               )}
               <Descriptions.Item label="Total">
@@ -942,6 +1091,279 @@ export const Orders: React.FC = () => {
         ) : (
           <Empty description="No active batches found in branch warehouse" />
         )}
+      </Modal>
+
+      {/* Edit Order Products Modal for SR Admin / Super Admin */}
+      <Modal
+        title={
+          <div>
+            <Title level={4} style={{ margin: 0, fontWeight: 700, color: '#1e1b4b' }}>
+              Edit Order Products — {editingOrder?.orderNumber}
+            </Title>
+            <Text type="secondary" style={{ fontSize: '13px' }}>
+              Customer: <span style={{ fontWeight: 600, color: '#334155' }}>{editingOrder?.customer?.name}</span>
+              {' · '}Branch: <span style={{ fontWeight: 600, color: '#334155' }}>{editingOrder?.branch?.name}</span>
+              {' · '}Status: <Tag color={STATUS_COLOR[editingOrder?.status || '']}>{editingOrder?.status}</Tag>
+            </Text>
+          </div>
+        }
+        open={editModalOpen}
+        onCancel={() => {
+          if (!savingEdit) {
+            setEditModalOpen(false);
+            setEditingOrder(null);
+          }
+        }}
+        width={880}
+        destroyOnHidden
+        footer={[
+          <Button key="cancel" disabled={savingEdit} onClick={() => setEditModalOpen(false)}>
+            Cancel
+          </Button>,
+          <Button
+            key="submit"
+            type="primary"
+            loading={savingEdit}
+            onClick={handleSaveEditOrder}
+            style={{ borderRadius: '8px', background: '#4F46E5', fontWeight: 600 }}
+          >
+            Save Changes & Update Order
+          </Button>,
+        ]}
+      >
+        <Alert
+          message="Order Product Modification Notice"
+          description="SR Admins and Managers can add new items, modify quantities, change line types (Regular / FOC / Sample), or remove products before order confirmation. Every modification and the reason will be recorded in the order status history timeline."
+          type="info"
+          showIcon
+          icon={<InfoCircleOutlined />}
+          style={{ marginBottom: '16px', borderRadius: '8px' }}
+        />
+
+        <Form
+          form={editForm}
+          layout="vertical"
+          onValuesChange={handleEditFormChange}
+        >
+          <Form.Item
+            name="reason"
+            label={<Text strong>Reason for Modification <span style={{ color: '#ef4444' }}>*</span> (Logged in Status History)</Text>}
+            rules={[{ required: true, message: 'Please provide a clear reason for modifying order products' }]}
+          >
+            <Input.TextArea
+              rows={2}
+              placeholder="e.g. Customer requested substitution of PRD-001 with PRD-002, added 2 sample boxes, adjusted quantities..."
+              style={{ borderRadius: '8px' }}
+            />
+          </Form.Item>
+
+          <Divider style={{ margin: '12px 0 16px 0' }} />
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <Title level={5} style={{ margin: 0, fontWeight: 600 }}>Order Products List</Title>
+            <Text type="secondary" style={{ fontSize: '12px' }}>
+              Select item type: Regular (billed), FOC (Free of Charge), or Sample (Doctor/Clinic sample)
+            </Text>
+          </div>
+
+          <Form.List name="items">
+            {(fields, { add, remove }) => (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: '260px 100px 80px 110px 110px 40px', gap: '8px', marginBottom: '8px', padding: '0 4px' }}>
+                  <Text type="secondary" style={{ fontSize: '12px', fontWeight: 600 }}>Product</Text>
+                  <Text type="secondary" style={{ fontSize: '12px', fontWeight: 600 }}>Type</Text>
+                  <Text type="secondary" style={{ fontSize: '12px', fontWeight: 600 }}>Qty</Text>
+                  <Text type="secondary" style={{ fontSize: '12px', fontWeight: 600 }}>Unit Price</Text>
+                  <Text type="secondary" style={{ fontSize: '12px', fontWeight: 600, textAlign: 'right' }}>Total</Text>
+                  <span></span>
+                </div>
+
+                {fields.map(({ key, name, ...restField }) => {
+                  const currentItem = editForm.getFieldValue(['items', name]);
+                  const itemType = currentItem?.itemType || 'Regular';
+                  const qty = Number(currentItem?.quantity) || 0;
+                  const price = itemType === 'Regular' ? (Number(currentItem?.unitPrice) || 0) : 0;
+                  const lineTotal = qty * price;
+
+                  return (
+                    <div
+                      key={key}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '260px 100px 80px 110px 110px 40px',
+                        gap: '8px',
+                        alignItems: 'center',
+                        marginBottom: '8px',
+                        background: '#f8fafc',
+                        padding: '6px 8px',
+                        borderRadius: '8px',
+                        border: '1px solid #e2e8f0',
+                      }}
+                    >
+                      <Form.Item
+                        {...restField}
+                        name={[name, 'productId']}
+                        rules={[{ required: true, message: 'Select product' }]}
+                        style={{ margin: 0 }}
+                      >
+                        <Select
+                          showSearch
+                          placeholder="Select product..."
+                          optionFilterProp="label"
+                          loading={productsLoading}
+                          filterOption={(input, option) =>
+                            String(option?.label ?? '').toLowerCase().includes(input.toLowerCase().trim())
+                          }
+                          onChange={(val) => {
+                            const p = catalogProducts.find(x => x.id === val);
+                            if (p) {
+                              const currentT = editForm.getFieldValue(['items', name, 'itemType']) || 'Regular';
+                              editForm.setFieldValue(['items', name, 'productName'], p.name);
+                              editForm.setFieldValue(['items', name, 'sku'], p.sku || p.code || '');
+                              if (currentT === 'Regular') {
+                                editForm.setFieldValue(['items', name, 'unitPrice'], Number(p.sellingPrice) || 0);
+                              } else {
+                                editForm.setFieldValue(['items', name, 'unitPrice'], 0);
+                              }
+                              handleEditFormChange();
+                            }
+                          }}
+                          style={{ width: '100%' }}
+                        >
+                          {catalogProducts.map(p => (
+                            <Select.Option key={p.id} value={p.id} label={`${p.name} (${p.sku || p.code})`}>
+                              {p.name} ({p.sku || p.code}) — {Number(p.sellingPrice).toLocaleString()} K
+                            </Select.Option>
+                          ))}
+                        </Select>
+                      </Form.Item>
+
+                      <Form.Item
+                        {...restField}
+                        name={[name, 'itemType']}
+                        style={{ margin: 0 }}
+                        initialValue="Regular"
+                      >
+                        <Select
+                          style={{ width: '100%' }}
+                          onChange={(val) => {
+                            const pId = editForm.getFieldValue(['items', name, 'productId']);
+                            const p = catalogProducts.find(x => x.id === pId);
+                            if (val === 'Regular') {
+                              editForm.setFieldValue(['items', name, 'unitPrice'], Number(p?.sellingPrice) || 0);
+                            } else {
+                              editForm.setFieldValue(['items', name, 'unitPrice'], 0);
+                            }
+                            handleEditFormChange();
+                          }}
+                        >
+                          <Select.Option value="Regular">Regular</Select.Option>
+                          <Select.Option value="FOC">FOC</Select.Option>
+                          <Select.Option value="Sample">Sample</Select.Option>
+                        </Select>
+                      </Form.Item>
+
+                      <Form.Item
+                        {...restField}
+                        name={[name, 'quantity']}
+                        rules={[{ required: true, message: 'Qty' }]}
+                        style={{ margin: 0 }}
+                      >
+                        <InputNumber
+                          min={1}
+                          style={{ width: '100%', borderRadius: '6px' }}
+                          onChange={handleEditFormChange}
+                        />
+                      </Form.Item>
+
+                      <Form.Item
+                        {...restField}
+                        name={[name, 'unitPrice']}
+                        style={{ margin: 0 }}
+                      >
+                        <InputNumber
+                          min={0}
+                          addonAfter="K"
+                          disabled={itemType !== 'Regular'}
+                          style={{ width: '100%', borderRadius: '6px' }}
+                          onChange={handleEditFormChange}
+                        />
+                      </Form.Item>
+
+                      <div style={{ textAlign: 'right', fontWeight: 600, fontSize: '13px' }}>
+                        {lineTotal.toLocaleString()} K
+                      </div>
+
+                      <div style={{ textAlign: 'center' }}>
+                        <Button
+                          type="text"
+                          danger
+                          icon={<DeleteOutlined />}
+                          onClick={() => {
+                            remove(name);
+                            setTimeout(handleEditFormChange, 0);
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <Button
+                  type="dashed"
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    add({ itemType: 'Regular', quantity: 1, unitPrice: 0 });
+                    setTimeout(handleEditFormChange, 0);
+                  }}
+                  block
+                  style={{ marginTop: '8px', borderRadius: '8px', borderColor: '#818cf8', color: '#4f46e5' }}
+                >
+                  + Add Product Line
+                </Button>
+              </>
+            )}
+          </Form.List>
+
+          <Divider style={{ margin: '16px 0' }} />
+
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="deliveryAddress" label="Delivery Address">
+                <Input placeholder="Update delivery address..." style={{ borderRadius: '8px' }} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="phone" label="Contact Phone">
+                <Input placeholder="Update contact phone..." style={{ borderRadius: '8px' }} />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <div
+            style={{
+              marginTop: '12px',
+              padding: '12px 16px',
+              background: '#f1f5f9',
+              borderRadius: '8px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
+            <div>
+              <Text type="secondary" style={{ fontSize: '12px' }}>Recalculated Order Net Amount</Text>
+              <div style={{ fontSize: '11px', color: '#64748b' }}>
+                FOC & Sample products are zero-rated. Regular items subtotal: {editCalculatedTotals.subtotal.toLocaleString()} K
+              </div>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <Text strong style={{ fontSize: '20px', color: '#4f46e5' }}>
+                {editCalculatedTotals.total.toLocaleString()} {CURRENCY.symbol}
+              </Text>
+            </div>
+          </div>
+        </Form>
       </Modal>
     </div>
   );

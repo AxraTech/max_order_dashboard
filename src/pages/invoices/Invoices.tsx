@@ -42,10 +42,16 @@ interface InvoiceRecord {
   id: string; invoiceNumber: string; status: string;
   invoiceDate: string; dueDate: string; createdAt?: string; updatedAt?: string;
   subtotal: number; tax: number; discount: number; totalAmount: number;
+  discountCategory?: string | null;
   manualDiscount?: number | null;
+  manualDiscountType?: string | null;
+  manualDiscountRate?: number | null;
   cashDownDiscount?: number | null;
   cashback?: number | null;
   partnerCommission?: number | null;
+  partnerCommissionCategory?: string | null;
+  partnerCommissionType?: string | null;
+  partnerCommissionRate?: number | null;
   paidAmount: number; balanceDue: number;
   notes?: string | null;
   customer: { id: string; code: string; name: string; phone?: string; address?: string; township?: string; creditLimit?: any };
@@ -1083,7 +1089,11 @@ export const Invoices: React.FC = () => {
                       )}
                       {Number(detail.manualDiscount || 0) > 0 && (
                         <tr>
-                          <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>Manual Discount</td>
+                          <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>
+                            {detail.discountCategory === 'TRADE_DISCOUNT' ? 'Trade Discount' :
+                             detail.discountCategory === 'TMA_DISCOUNT' ? 'TMA Discount' : 'Discount'}
+                            {detail.manualDiscountType === 'PERCENTAGE' && detail.manualDiscountRate ? ` (${detail.manualDiscountRate}%)` : ''}
+                          </td>
                           <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.manualDiscount)).toLocaleString()} {CURRENCY.symbol}</td>
                         </tr>
                       )}
@@ -1101,7 +1111,10 @@ export const Invoices: React.FC = () => {
                       )}
                       {Number(detail.partnerCommission || 0) > 0 && (
                         <tr>
-                          <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>Partner Coms</td>
+                          <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>
+                            {detail.partnerCommissionCategory === 'DELIVERY' ? 'Delivery' : 'Partner Coms'}
+                            {detail.partnerCommissionType === 'PERCENTAGE' && detail.partnerCommissionRate ? ` (${detail.partnerCommissionRate}%)` : ''}
+                          </td>
                           <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.partnerCommission)).toLocaleString()} {CURRENCY.symbol}</td>
                         </tr>
                       )}
