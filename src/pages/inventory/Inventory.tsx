@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Card, Typography, Table, Tag, Input, Select, Space, Row, Col, Button, Modal, Form, InputNumber, DatePicker, Checkbox, Tabs, message, Popconfirm, Upload, Collapse, Switch, Alert, Tooltip } from 'antd';
-import { SearchOutlined, CalendarOutlined, PlusOutlined, EditOutlined, DeleteOutlined, UploadOutlined, FileExcelOutlined, FilePdfOutlined, SwapRightOutlined, LockOutlined, UnlockOutlined, HistoryOutlined, SafetyCertificateOutlined, ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
+import { SearchOutlined, CalendarOutlined, PlusOutlined, EditOutlined, DeleteOutlined, UploadOutlined, FileExcelOutlined, FilePdfOutlined, SwapRightOutlined, LockOutlined, UnlockOutlined, HistoryOutlined, SafetyCertificateOutlined, ArrowDownOutlined, ArrowUpOutlined, FireOutlined, TagsOutlined, UndoOutlined } from '@ant-design/icons';
 import { api } from '../../services/api';
 import dayjs from 'dayjs';
 import { formatDate, formatTime } from '../../utils/date';
@@ -152,6 +152,9 @@ export const Inventory: React.FC = () => {
       setImporting(true);
       const formData = new FormData();
       formData.append('file', file);
+      if (selectedWarehouse && selectedWarehouse !== 'all') {
+        formData.append('warehouseId', selectedWarehouse);
+      }
       
       const res = await api.post('/inventory/import', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
@@ -1965,7 +1968,7 @@ export const Inventory: React.FC = () => {
               options={productsList.map((p) => ({
                 value: p.id,
                 label: p.isCustom
-                  ? `✨ New Product: ${p.name}`
+                  ? `[New Product] ${p.name}`
                   : `${p.name} ${p.sku ? `(${p.sku})` : p.code ? `(${p.code})` : ''} ${p.genericName ? `[${p.genericName}]` : ''}`.trim(),
               }))}
               style={{ borderRadius: '8px' }}
@@ -1983,7 +1986,7 @@ export const Inventory: React.FC = () => {
                 key: 'productMasterDetails',
                 label: (
                   <span style={{ fontWeight: 600, color: '#4F46E5', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    🏷️ Product Master Attributes {isCustomProduct ? '(Auto-Created for New Product)' : '(View/Edit Master Details)'}
+                    <TagsOutlined /> Product Master Attributes {isCustomProduct ? '(Auto-Created for New Product)' : '(View/Edit Master Details)'}
                   </span>
                 ),
                 children: (
@@ -2175,7 +2178,7 @@ export const Inventory: React.FC = () => {
                       </Col>
                       <Col span={8}>
                         <Form.Item name="mustSale" label="Must Sale Feature" valuePropName="checked">
-                          <Switch checkedChildren="🔥 Must Sale" unCheckedChildren="Normal" />
+                          <Switch checkedChildren={<span><FireOutlined /> Must Sale</span>} unCheckedChildren="Normal" />
                         </Form.Item>
                       </Col>
                     </Row>
@@ -2285,7 +2288,7 @@ export const Inventory: React.FC = () => {
                 extra={
                   existingSellingPrice !== null ? (
                     <span style={{ fontSize: '11px', color: '#6366F1', display: 'flex', alignItems: 'center', gap: 4 }}>
-                      ↩ Using existing: {existingSellingPrice.toLocaleString()} MMK
+                      <UndoOutlined /> Using existing: {existingSellingPrice.toLocaleString()} MMK
                     </span>
                   ) : null
                 }

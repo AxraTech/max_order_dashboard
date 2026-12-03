@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatDate } from '../../utils/date';
 import { Card, Typography, Table, Tag, Input, Select, Space, Row, Col, Tooltip, Button, Modal, Form, Switch, message, Popconfirm, Upload } from 'antd';
-import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, DownloadOutlined, UploadOutlined, FileExcelOutlined } from '@ant-design/icons';
+import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, DownloadOutlined, UploadOutlined, FileExcelOutlined, FireOutlined } from '@ant-design/icons';
 import * as XLSX from 'xlsx-js-style';
 import { api } from '../../services/api';
 import { CURRENCY } from '../../types/index';
@@ -357,7 +357,7 @@ export const Products: React.FC = () => {
             {record.name}
             {record.mustSale && (
               <Tag color="orange" style={{ border: 'none', borderRadius: '8px', marginLeft: '6px', fontWeight: 600 }}>
-                🔥 Must Sale
+                <FireOutlined style={{ marginRight: 4 }} />Must Sale
               </Tag>
             )}
             {record.brandName && <span style={{ fontWeight: 400, color: '#6b7280', marginLeft: '6px' }}>({record.brandName})</span>}

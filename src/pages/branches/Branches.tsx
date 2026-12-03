@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Card, Typography, Table, Tag, Input, Space, Row, Col, Button, Modal, Form, message, Tooltip, Popconfirm } from 'antd';
-import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, EnvironmentOutlined } from '@ant-design/icons';
+import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, EnvironmentOutlined, PhoneOutlined, MailOutlined, ShopOutlined, TeamOutlined, InboxOutlined } from '@ant-design/icons';
 import { api } from '../../services/api';
 import { useAdminBranchStore } from '../../store/branch.store';
 
@@ -146,9 +146,9 @@ export const Branches: React.FC = () => {
       title: 'Contact Details',
       key: 'contact',
       render: (_: any, record: BranchItem) => (
-        <Space orientation="vertical" size={2}>
-          {record.phone && <Text style={{ fontSize: '13px' }}>📞 {record.phone}</Text>}
-          {record.email && <Text type="secondary" style={{ fontSize: '12px' }}>✉️ {record.email}</Text>}
+        <Space direction="vertical" size={2}>
+          {record.phone && <Text style={{ fontSize: '13px' }}><PhoneOutlined style={{ marginRight: 4 }} />{record.phone}</Text>}
+          {record.email && <Text type="secondary" style={{ fontSize: '12px' }}><MailOutlined style={{ marginRight: 4 }} />{record.email}</Text>}
           {!record.phone && !record.email && <Text type="secondary" style={{ fontStyle: 'italic', fontSize: '12px' }}>No contact</Text>}
         </Space>
       ),
@@ -176,13 +176,13 @@ export const Branches: React.FC = () => {
       render: (_: any, record: BranchItem) => (
         <Space size={12}>
           <Tooltip title="Warehouses">
-            <Tag color="blue" style={{ borderRadius: '8px', border: 'none' }}>🏢 WH: {record._count?.warehouses || 0}</Tag>
+            <Tag color="blue" style={{ borderRadius: '8px', border: 'none' }}><ShopOutlined style={{ marginRight: 4 }} />WH: {record._count?.warehouses || 0}</Tag>
           </Tooltip>
           <Tooltip title="Branch Staff / Users">
-            <Tag color="cyan" style={{ borderRadius: '8px', border: 'none' }}>👥 Users: {record._count?.users || 0}</Tag>
+            <Tag color="cyan" style={{ borderRadius: '8px', border: 'none' }}><TeamOutlined style={{ marginRight: 4 }} />Users: {record._count?.users || 0}</Tag>
           </Tooltip>
           <Tooltip title="Processed Orders">
-            <Tag color="orange" style={{ borderRadius: '8px', border: 'none' }}>📦 Orders: {record._count?.orders || 0}</Tag>
+            <Tag color="orange" style={{ borderRadius: '8px', border: 'none' }}><InboxOutlined style={{ marginRight: 4 }} />Orders: {record._count?.orders || 0}</Tag>
           </Tooltip>
         </Space>
       ),

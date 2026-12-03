@@ -8,7 +8,7 @@ import {
   BarChartOutlined, DollarOutlined, ShoppingCartOutlined,
   StarOutlined, PercentageOutlined, DownloadOutlined, CheckCircleOutlined,
   RiseOutlined, FallOutlined, DollarCircleOutlined, SearchOutlined,
-  FundProjectionScreenOutlined
+  FundProjectionScreenOutlined, NotificationOutlined
 } from '@ant-design/icons';
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -302,7 +302,7 @@ export const Reports: React.FC = () => {
     const toDate = dateRange?.[1]?.format('DD/MM/YYYY') ?? '';
     const period = `From ${fromDate} To ${toDate}`;
 
-    const COLS = ['No', 'Invoice ID', 'Invoice Date', 'Customer ID', 'Customer Name',
+    const COLS = ['No', 'Invoice ID', 'Invoice Date', 'Payment Term', 'Customer ID', 'Customer Name',
       'Stock ID', 'Stock Name', 'Cur:ID', 'Rate', 'Quantity', 'UM ID', 'Price',
       'Total Amount', 'Discount %', 'Discount', 'Net Price', 'Amount',
       'Commission', 'Expenses', 'Tax', 'NetAmount', 'Paid Amount',
@@ -331,7 +331,7 @@ export const Reports: React.FC = () => {
 
       Object.entries(byInv).forEach(([_invId, lines]) => {
         lines.forEach((r: any) => {
-          wsRows.push([r.no, r.invoiceId, r.invoiceDate, r.customerId, r.customerName,
+          wsRows.push([r.no, r.invoiceId, r.invoiceDate, r.paymentTerm || 'CREDIT', r.customerId, r.customerName,
           r.stockId, r.stockName, r.curId, r.rate, r.quantity, r.umId, r.price,
           r.totalAmount, r.discountPct, r.discount, r.netPrice, r.amount,
           r.commission, r.expenses, r.tax, r.netAmount, r.paidAmount,
@@ -570,7 +570,7 @@ export const Reports: React.FC = () => {
 
     const COLS = [
       'Order No.', 'Invoice No.', 'Order Date', 'Customer Code', 'Customer Name',
-      'Sales Rep Name', 'Sales Team', 'Status', 'Gross Sales (MMK)',
+      'Sales Rep Name', 'Sales Team', 'Payment Term', 'Status', 'Gross Sales (MMK)',
       'Tax (MMK)', 'Sales Discount (MMK)', 'Manual Discount (MMK)', 'COD Discount (MMK)', 'Partner Commission (MMK)', 'Cashback (MMK)', 'Total Discount (MMK)',
       'FOC Qty', 'Sample Qty', 'Net Sales (MMK)'
     ];
@@ -591,6 +591,7 @@ export const Reports: React.FC = () => {
         r.customerName,
         r.salesRepName,
         r.branchName,
+        r.paymentTerm || 'CREDIT',
         r.status.replace(/_/g, ' '),
         Number(r.grossSales),
         Number(r.tax),
@@ -697,7 +698,7 @@ export const Reports: React.FC = () => {
       'B.Unit', 'Supplier Name', 'Product Code', 'Product Name',
       'Customer ID', 'Company Name', 'Region', 'District',
       'City', 'Township', 'Main Channel', 'Sub-channel', 'Invoice ID',
-      'Inv Date', 'Year', 'Quarter', 'Month',
+      'Inv Date', 'Payment Term', 'Year', 'Quarter', 'Month',
       'UOM', 'Sales Qty', 'Unit Price',
       'Total Amount', 'Discount %', 'Discount Amount', 'Net Unit Price', 'Net Sale',
       'FOC Qty', 'Sample Qty', 'Total Qty',
@@ -716,7 +717,7 @@ export const Reports: React.FC = () => {
         r.businessUnit, r.supplierName, r.productCode, r.productName,
         r.customerId, r.companyName, r.region, r.district,
         r.city, r.township, r.mainChannel, r.subChannel, r.invoiceId,
-        r.invoiceDate, r.year, r.quarter, r.month,
+        r.invoiceDate, r.paymentTerm || 'CREDIT', r.year, r.quarter, r.month,
         r.sellingUom, r.salesQuantity, r.unitPrice,
         r.totalAmount ?? r.grossSales ?? 0,
         r.discountPct ?? r.discountPercentage ?? 0,
@@ -1310,6 +1311,21 @@ export const Reports: React.FC = () => {
                       { title: 'Sales Rep Name', dataIndex: 'salesRepName', key: 'salesRepName' },
                       { title: 'Sales Team', dataIndex: 'branchName', key: 'branchName' },
                       {
+                        title: 'Payment Term',
+                        dataIndex: 'paymentTerm',
+                        key: 'paymentTerm',
+                        render: (v) => (
+                          <Tag color={
+                            v === 'CASH_DOWN' ? 'green' :
+                            v === 'CD' ? 'cyan' :
+                            v === 'CONSIGNMENT' ? 'purple' :
+                            v === 'PTRN' ? 'orange' : 'blue'
+                          }>
+                            {v || 'CREDIT'}
+                          </Tag>
+                        )
+                      },
+                      {
                         title: 'Status',
                         dataIndex: 'status',
                         key: 'status',
@@ -1457,6 +1473,21 @@ export const Reports: React.FC = () => {
                       { title: 'Sub-channel', dataIndex: 'subChannel', key: 'subChannel' },
                       { title: 'Invoice ID', dataIndex: 'invoiceId', key: 'invoiceId' },
                       { title: 'Inv Date', dataIndex: 'invoiceDate', key: 'invoiceDate' },
+                      {
+                        title: 'Payment Term',
+                        dataIndex: 'paymentTerm',
+                        key: 'paymentTerm',
+                        render: (v) => (
+                          <Tag color={
+                            v === 'CASH_DOWN' ? 'green' :
+                            v === 'CD' ? 'cyan' :
+                            v === 'CONSIGNMENT' ? 'purple' :
+                            v === 'PTRN' ? 'orange' : 'blue'
+                          }>
+                            {v || 'CREDIT'}
+                          </Tag>
+                        )
+                      },
                       { title: 'Year', dataIndex: 'year', key: 'year' },
                       { title: 'Quarter', dataIndex: 'quarter', key: 'quarter' },
                       { title: 'Month', dataIndex: 'month', key: 'month' },
@@ -1620,6 +1651,19 @@ export const Reports: React.FC = () => {
                       {
                         title: 'Invoice Date', dataIndex: 'invoiceDate', key: 'invoiceDate', width: 110,
                         render: (v: string) => <Tag color="blue">{v}</Tag>
+                      },
+                      {
+                        title: 'Payment Term', dataIndex: 'paymentTerm', key: 'paymentTerm', width: 120,
+                        render: (v: string) => (
+                          <Tag color={
+                            v === 'CASH_DOWN' ? 'green' :
+                            v === 'CD' ? 'cyan' :
+                            v === 'CONSIGNMENT' ? 'purple' :
+                            v === 'PTRN' ? 'orange' : 'blue'
+                          }>
+                            {v || 'CREDIT'}
+                          </Tag>
+                        )
                       },
                       { title: 'Customer ID', dataIndex: 'customerId', key: 'customerId', width: 110 },
                       {
@@ -2296,8 +2340,8 @@ export const Reports: React.FC = () => {
                 // Marketing Comment & Insight Card
                 <Card className="glass-card" variant="borderless" style={{ marginBottom: '24px' }}>
                   <div style={{ padding: '4px' }}>
-                    <Text strong style={{ fontSize: '15px', color: '#4F46E5', display: 'block', marginBottom: '8px' }}>
-                      📢 Marketing & Promotions Performance Insights
+                    <Text strong style={{ fontSize: '15px', color: '#4F46E5', display: 'flex', alignItems: 'center', gap: 6, marginBottom: '8px' }}>
+                      <NotificationOutlined /> Marketing & Promotions Performance Insights
                     </Text>
                     <Text type="secondary" style={{ display: 'block', marginBottom: '4px' }}>
                       This report compiles and analyzes the financial efficacy of promotional activities. It automatically breaks down the total promotional investment into:

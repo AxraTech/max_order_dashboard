@@ -1,16 +1,18 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   Card, Typography, Table, Tag, Space, Button, Modal,
-  Descriptions, Input, Select, message, Popconfirm, Tooltip
+  Descriptions, Input, Select, message, Popconfirm, Tooltip, DatePicker, Row, Col
 } from 'antd';
 import {
   SearchOutlined, ReloadOutlined, EyeOutlined, CloseCircleOutlined,
-  CheckCircleOutlined, DollarOutlined
+  CheckCircleOutlined, DollarOutlined, SwapOutlined,
+  WarningOutlined, HourglassOutlined, FileTextOutlined
 } from '@ant-design/icons';
 import { api } from '../../services/api';
 import { CURRENCY } from '../../types/index';
 import { useAuthStore } from '../../store/auth.store';
 import { formatDate, formatTime } from '../../utils/date';
+import dayjs from 'dayjs';
 
 const { Title, Text } = Typography;
 
@@ -24,12 +26,21 @@ const STATUS_COLOR: Record<string, string> = {
 const CONDITION_COLOR: Record<string, string> = {
   REUSABLE: 'green',
   DAMAGED: 'orange',
+  NEARLY_EXPIRE: 'volcano',
   EXPIRED: 'volcano',
+};
+
+const RETURN_TYPE_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
+  DAMAGE: { label: 'Damage', color: 'orange', icon: <WarningOutlined /> },
+  NEARLY_EXPIRE: { label: 'Nearly Expire', color: 'volcano', icon: <HourglassOutlined /> },
+  OTHER: { label: 'Other', color: 'default', icon: <FileTextOutlined /> },
+  EXCHANGE: { label: 'Exchange', color: 'cyan', icon: <SwapOutlined /> },
 };
 
 interface ReturnItem {
   id: string;
   quantity: number;
+  focQuantity?: number;
   unitPrice: number;
   totalPrice: number;
   batchNumber: string | null;
@@ -43,6 +54,7 @@ interface ExchangeItem {
   unitPrice: number;
   totalPrice: number;
   batchNumber: string | null;
+  expiryDate?: string | null;
   product: { name: string; sku: string };
 }
 
@@ -50,6 +62,7 @@ interface ReturnRecord {
   id: string;
   returnNumber: string;
   status: string;
+  returnType?: 'DAMAGE' | 'NEARLY_EXPIRE' | 'OTHER' | 'EXCHANGE' | string;
   returnDate: string;
   reason: string | null;
   totalAmount: number;
@@ -89,6 +102,17 @@ export const SalesReturns: React.FC = () => {
   const [refundMethod, setRefundMethod] = useState('CASH');
   const [refundNotes, setRefundNotes] = useState('');
   const [disburseLoading, setDisburseLoading] = useState(false);
+
+  // Exchange Approval State
+  const [exchangeApprovalModalOpen, setExchangeApprovalModalOpen] = useState(false);
+  const [exchangeEditItems, setExchangeEditItems] = useState<Array<{
+    id: string;
+    productName: string;
+    sku: string;
+    quantity: number;
+    batchNumber: string;
+    expiryDate: string | null;
+  }>>([]);
 
   const { user } = useAuthStore();
 
@@ -148,6 +172,46 @@ export const SalesReturns: React.FC = () => {
     }
   };
 
+  const handleOpenExchangeApproval = () => {
+    if (!detailReturn?.exchangeItems) return;
+    setExchangeEditItems(
+      detailReturn.exchangeItems.map((ei) => ({
+        id: ei.id,
+        productName: ei.product?.name || 'Unknown Product',
+        sku: ei.product?.sku || '',
+        quantity: ei.quantity,
+        batchNumber: ei.batchNumber || '',
+        expiryDate: ei.expiryDate || null,
+      }))
+    );
+    setExchangeApprovalModalOpen(true);
+  };
+
+  const handleConfirmExchangeApproval = async () => {
+    if (!detailReturn) return;
+    try {
+      setActionLoading(true);
+      const res = await api.post(`/sales-returns/${detailReturn.id}/transition`, {
+        status: 'APPROVED',
+        exchangeItems: exchangeEditItems.map((ei) => ({
+          id: ei.id,
+          batchNumber: ei.batchNumber || null,
+          expiryDate: ei.expiryDate || null,
+        })),
+      });
+      if (res.data.success) {
+        message.success('Sales return exchange approved successfully with replacement order!');
+        setExchangeApprovalModalOpen(false);
+        setDetailOpen(false);
+        fetchReturns();
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Failed to approve exchange return');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const handleDisburseRefund = async () => {
     if (!detailReturn) return;
     try {
@@ -170,8 +234,8 @@ export const SalesReturns: React.FC = () => {
     }
   };
 
-  const isManager = user && ['SUPER_ADMIN', 'HQ_MANAGER', 'BRANCH_MANAGER'].includes(user.role.name);
-  const isFinanceOrManager = user && ['SUPER_ADMIN', 'HQ_MANAGER', 'BRANCH_MANAGER', 'FINANCE_OFFICER'].includes(user.role.name);
+  const isManager = user && ['SUPER_ADMIN', 'HQ_MANAGER', 'BRANCH_MANAGER', 'SR_ADMIN'].includes(user.role.name);
+  const isFinanceOrManager = user && ['SUPER_ADMIN', 'HQ_MANAGER', 'BRANCH_MANAGER', 'FINANCE_OFFICER', 'SR_ADMIN'].includes(user.role.name);
 
   const columns = [
     {
@@ -192,6 +256,20 @@ export const SalesReturns: React.FC = () => {
       ),
     },
     {
+      title: 'Return Type',
+      key: 'returnType',
+      width: 130,
+      render: (_: any, record: ReturnRecord) => {
+        const type = record.returnType || (record.settlementType === 'EXCHANGE_PRODUCT' ? 'EXCHANGE' : 'OTHER');
+        const cfg = RETURN_TYPE_CONFIG[type] || { label: type, color: 'default', icon: '' };
+        return (
+          <Tag color={cfg.color} style={{ fontWeight: 600 }}>
+            {cfg.icon} {cfg.label}
+          </Tag>
+        );
+      },
+    },
+    {
       title: 'Settlement',
       key: 'settlementType',
       width: 170,
@@ -199,7 +277,7 @@ export const SalesReturns: React.FC = () => {
         <div>
           {record.settlementType === 'EXCHANGE_PRODUCT' ? (
             <Space direction="vertical" size={2}>
-              <Tag color="cyan" style={{ fontWeight: 600 }}>🔄 Product Exchange</Tag>
+              <Tag color="cyan" style={{ fontWeight: 600 }}><SwapOutlined style={{ marginRight: 4 }} />Product Exchange</Tag>
               {record.replacementOrder && (
                 <Tag color="blue" style={{ fontSize: '11px' }}>
                   Ord: {record.replacementOrder.orderNumber}
@@ -208,7 +286,7 @@ export const SalesReturns: React.FC = () => {
             </Space>
           ) : (
             <Space direction="vertical" size={2}>
-              <Tag color="gold" style={{ fontWeight: 600 }}>💵 Cash Refund</Tag>
+              <Tag color="gold" style={{ fontWeight: 600 }}><DollarOutlined style={{ marginRight: 4 }} />Cash Refund</Tag>
               {record.refundStatus === 'COMPLETED' ? (
                 <Tag color="green" style={{ fontSize: '11px' }}>Completed</Tag>
               ) : (
@@ -362,27 +440,36 @@ export const SalesReturns: React.FC = () => {
             >
               Reject Return
             </Button>,
-            <Popconfirm
-              key="approve"
-              title="Approve Sales Return?"
-              description={
-                detailReturn.settlementType === 'EXCHANGE_PRODUCT'
-                  ? "This will restock returned inventory, deduct replacement items from warehouse stock, and create a paid Replacement Order (0 MMK balance) ready for delivery."
-                  : "This will restock returned inventory, auto-offset unpaid invoice balance if applicable, generate a Credit Note invoice, and record pending cash refund."
-              }
-              onConfirm={() => handleStatusTransition(detailReturn.id, 'APPROVED')}
-              okText="Yes, Approve"
-              cancelText="Cancel"
-            >
+            detailReturn.settlementType === 'EXCHANGE_PRODUCT' ? (
               <Button
+                key="approve-exchange"
                 type="primary"
                 style={{ backgroundColor: '#10B981', borderColor: '#10B981' }}
-                icon={<CheckCircleOutlined />}
+                icon={<SwapOutlined />}
+                onClick={handleOpenExchangeApproval}
                 loading={actionLoading}
               >
-                Approve Return
+                Approve Exchange & Mention Expiry
               </Button>
-            </Popconfirm>
+            ) : (
+              <Popconfirm
+                key="approve"
+                title="Approve Sales Return?"
+                description="This will restock returned inventory, auto-offset unpaid invoice balance if applicable, generate a Credit Note invoice, and record pending cash refund."
+                onConfirm={() => handleStatusTransition(detailReturn.id, 'APPROVED')}
+                okText="Yes, Approve"
+                cancelText="Cancel"
+              >
+                <Button
+                  type="primary"
+                  style={{ backgroundColor: '#10B981', borderColor: '#10B981' }}
+                  icon={<CheckCircleOutlined />}
+                  loading={actionLoading}
+                >
+                  Approve Return
+                </Button>
+              </Popconfirm>
+            )
           ] : detailReturn?.status === 'APPROVED' && detailReturn?.settlementType === 'REFUND_CASH' && detailReturn?.refundStatus === 'PENDING' && isFinanceOrManager ? [
             <Button
               key="disburse"
@@ -413,11 +500,22 @@ export const SalesReturns: React.FC = () => {
                   {detailReturn.status}
                 </Tag>
               </Descriptions.Item>
+              <Descriptions.Item label="Return Type">
+                {(() => {
+                  const type = detailReturn.returnType || (detailReturn.settlementType === 'EXCHANGE_PRODUCT' ? 'EXCHANGE' : 'OTHER');
+                  const cfg = RETURN_TYPE_CONFIG[type] || { label: type, color: 'default', icon: '' };
+                  return (
+                    <Tag color={cfg.color} style={{ fontWeight: 600 }}>
+                      {cfg.icon} {cfg.label}
+                    </Tag>
+                  );
+                })()}
+              </Descriptions.Item>
               <Descriptions.Item label="Settlement Way">
                 {detailReturn.settlementType === 'EXCHANGE_PRODUCT' ? (
-                  <Tag color="cyan" style={{ fontWeight: 600 }}>🔄 Product Exchange</Tag>
+                  <Tag color="cyan" style={{ fontWeight: 600 }}><SwapOutlined style={{ marginRight: 4 }} />Product Exchange</Tag>
                 ) : (
-                  <Tag color="gold" style={{ fontWeight: 600 }}>💵 Cash Refund / Credit Note</Tag>
+                  <Tag color="gold" style={{ fontWeight: 600 }}><DollarOutlined style={{ marginRight: 4 }} />Cash Refund / Credit Note</Tag>
                 )}
               </Descriptions.Item>
               <Descriptions.Item label="Settlement Status">
@@ -486,10 +584,17 @@ export const SalesReturns: React.FC = () => {
                     render: (bn) => bn ? <Text code>{bn}</Text> : <Text type="secondary">N/A</Text>,
                   },
                   {
-                    title: 'Quantity',
+                    title: 'Return Qty',
                     dataIndex: 'quantity',
                     key: 'quantity',
                     align: 'right',
+                  },
+                  {
+                    title: 'FOC Qty',
+                    dataIndex: 'focQuantity',
+                    key: 'focQuantity',
+                    align: 'right',
+                    render: (foc) => Number(foc) > 0 ? <Tag color="blue">{foc}</Tag> : <Text type="secondary">0</Text>,
                   },
                   {
                     title: 'Unit Price',
@@ -522,8 +627,8 @@ export const SalesReturns: React.FC = () => {
             {/* Exchange Replacement Items Table */}
             {detailReturn.settlementType === 'EXCHANGE_PRODUCT' && detailReturn.exchangeItems && detailReturn.exchangeItems.length > 0 && (
               <div>
-                <Title level={5} style={{ marginBottom: '12px', fontWeight: 600, color: '#0284c7' }}>
-                  🔄 Replacement Products (Customer Receives)
+                <Title level={5} style={{ marginBottom: '12px', fontWeight: 600, color: '#0284c7', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <SwapOutlined /> Replacement Products (Customer Receives)
                 </Title>
                 <Table
                   dataSource={detailReturn.exchangeItems}
@@ -545,6 +650,12 @@ export const SalesReturns: React.FC = () => {
                       title: 'Batch',
                       dataIndex: 'batchNumber',
                       render: (bn) => bn ? <Text code>{bn}</Text> : 'Auto-allocated',
+                    },
+                    {
+                      title: 'New Expiry Date',
+                      dataIndex: 'expiryDate',
+                      key: 'expiryDate',
+                      render: (ed: string | null) => ed ? <Tag color="blue">{dayjs(ed).format('DD MMM YYYY')}</Tag> : <Text type="secondary">Not specified</Text>,
                     },
                     {
                       title: 'Quantity',
@@ -574,10 +685,12 @@ export const SalesReturns: React.FC = () => {
                   <Text type="secondary">Subtotal:</Text>
                   <Text>{Number(detailReturn.subtotal).toLocaleString()} {CURRENCY.symbol}</Text>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Text type="secondary">Tax (5%):</Text>
-                  <Text>{Number(detailReturn.tax).toLocaleString()} {CURRENCY.symbol}</Text>
-                </div>
+                {Number(detailReturn.tax) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <Text type="secondary">Tax:</Text>
+                    <Text>{Number(detailReturn.tax).toLocaleString()} {CURRENCY.symbol}</Text>
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #f0f0f0', paddingTop: '8px' }}>
                   <Text style={{ fontWeight: 700 }}>Total Value:</Text>
                   <Text style={{ fontWeight: 700, color: 'var(--primary-color)' }}>
@@ -670,6 +783,95 @@ export const SalesReturns: React.FC = () => {
               onChange={(e) => setRefundNotes(e.target.value)}
             />
           </div>
+        </Space>
+      </Modal>
+
+      {/* Exchange Approval & Expiry Date Mention Modal */}
+      <Modal
+        title={
+          <div style={{ fontSize: '18px', fontWeight: 700 }}>
+            Approve Product Exchange - <Text code>{detailReturn?.returnNumber}</Text>
+          </div>
+        }
+        open={exchangeApprovalModalOpen}
+        onOk={handleConfirmExchangeApproval}
+        onCancel={() => setExchangeApprovalModalOpen(false)}
+        confirmLoading={actionLoading}
+        width={800}
+        okText="Confirm & Dispatch Replacement"
+        okButtonProps={{ style: { backgroundColor: '#10B981', borderColor: '#10B981' } }}
+      >
+        <Space direction="vertical" style={{ width: '100%', marginTop: '12px' }} size="middle">
+          <div style={{ background: '#f0f9ff', padding: '12px 14px', borderRadius: '8px', border: '1px solid #bae6fd' }}>
+            <Text strong style={{ color: '#0369a1', display: 'block', marginBottom: '4px' }}>
+              Confirm Replacement Items & Expiry Date
+            </Text>
+            <Text style={{ fontSize: '12px', color: '#0284c7' }}>
+              As SO Admin / Manager, please mention or select the new expiry date and batch for each replacement product dispatched to the customer.
+            </Text>
+          </div>
+
+          <Table
+            dataSource={exchangeEditItems}
+            rowKey="id"
+            pagination={false}
+            size="small"
+            columns={[
+              {
+                title: 'Replacement Product',
+                key: 'product',
+                render: (_: any, item: any) => (
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{item.productName}</div>
+                    <Text type="secondary" style={{ fontSize: '11px' }}>SKU: {item.sku}</Text>
+                  </div>
+                ),
+              },
+              {
+                title: 'Qty',
+                dataIndex: 'quantity',
+                width: 60,
+                align: 'right',
+                render: (q: number) => <Text strong>{q}</Text>,
+              },
+              {
+                title: 'Batch #',
+                key: 'batchNumber',
+                width: 140,
+                render: (_: any, item: any, idx: number) => (
+                  <Input
+                    size="middle"
+                    placeholder="Batch #"
+                    value={item.batchNumber}
+                    onChange={(e) => {
+                      const next = [...exchangeEditItems];
+                      next[idx] = { ...next[idx], batchNumber: e.target.value };
+                      setExchangeEditItems(next);
+                    }}
+                  />
+                ),
+              },
+              {
+                title: 'New Expiry Date (Selected Box)',
+                key: 'expiryDate',
+                width: 220,
+                render: (_: any, item: any, idx: number) => (
+                  <DatePicker
+                    size="middle"
+                    placeholder="Select New Expiry Date"
+                    format="YYYY-MM-DD"
+                    value={item.expiryDate ? dayjs(item.expiryDate) : null}
+                    onChange={(date) => {
+                      const next = [...exchangeEditItems];
+                      next[idx] = { ...next[idx], expiryDate: date ? date.toISOString() : null };
+                      setExchangeEditItems(next);
+                    }}
+                    style={{ width: '100%' }}
+                  />
+                ),
+              },
+            ]}
+          />
         </Space>
       </Modal>
     </div>

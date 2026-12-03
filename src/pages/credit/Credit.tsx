@@ -114,7 +114,7 @@ export const Credit: React.FC = () => {
       await api.put(`/credit/${editing.customer.id}`, {
         creditLimit: values.creditLimit ?? 0,
         temporaryIncrease: values.temporaryIncrease ?? 0,
-        tempIncreaseExpiry: values.tempIncreaseExpiry ? values.tempIncreaseExpiry.toISOString() : null,
+        tempIncreaseExpiry: values.tempIncreaseExpiry ? values.tempIncreaseExpiry.endOf('day').toISOString() : null,
         status: values.status,
       });
       message.success('Credit profile updated');
@@ -163,6 +163,15 @@ export const Credit: React.FC = () => {
             { title: 'Branch', render: (_, r) => <Text>{r.customer.branch?.name || '-'}</Text> },
             { title: 'Limit', dataIndex: 'creditLimit', render: (v) => <Text strong>{Number(v).toLocaleString()} {CURRENCY.symbol}</Text> },
             { title: 'Temp Increase', dataIndex: 'temporaryIncrease', render: (v) => Number(v) > 0 ? `${Number(v).toLocaleString()} ${CURRENCY.symbol}` : '-' },
+            {
+              title: 'Temp Expiry',
+              dataIndex: 'tempIncreaseExpiry',
+              render: (v) => {
+                if (!v) return '-';
+                const isActive = dayjs(v).isAfter(dayjs());
+                return <Tag color={isActive ? 'blue' : 'default'}>{dayjs(v).format('YYYY-MM-DD')}</Tag>;
+              },
+            },
             { title: 'Outstanding', dataIndex: 'outstandingBalance', render: (v) => `${Number(v).toLocaleString()} ${CURRENCY.symbol}` },
             { title: 'Overdue', dataIndex: 'overdueAmount', render: (v) => `${Number(v).toLocaleString()} ${CURRENCY.symbol}` },
             { title: 'Terms', render: (_, r) => `${r.customer.paymentTermDays} days` },

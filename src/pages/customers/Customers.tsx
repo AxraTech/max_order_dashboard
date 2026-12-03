@@ -10,7 +10,7 @@ import {
   DeleteOutlined, PhoneOutlined, MailOutlined, CheckCircleOutlined,
   UploadOutlined, DownloadOutlined, InboxOutlined, CheckCircleFilled,
   CalendarOutlined, EnvironmentOutlined, DollarOutlined,
-  UserOutlined, IdcardOutlined, FileExcelOutlined, ShopOutlined,
+  UserOutlined, IdcardOutlined, FileExcelOutlined, ShopOutlined, CompassOutlined,
 } from '@ant-design/icons';
 import * as XLSX from 'xlsx';
 import dayjs from 'dayjs';
@@ -543,7 +543,7 @@ export const Customers: React.FC = () => {
             ) : null}
             {record.contactPerson && (
               <Text type="secondary" style={{ fontSize: '12px', whiteSpace: 'nowrap' }}>
-                👤 {record.contactPerson}
+                <UserOutlined style={{ marginRight: 4 }} />{record.contactPerson}
               </Text>
             )}
           </Space>
@@ -600,7 +600,7 @@ export const Customers: React.FC = () => {
           {record.address && (
             <Tooltip title={record.address}>
               <Text type="secondary" style={{ fontSize: '11px', cursor: 'pointer' }} ellipsis>
-                📍 {record.address}
+                <EnvironmentOutlined style={{ marginRight: 4 }} />{record.address}
               </Text>
             </Tooltip>
           )}
@@ -646,7 +646,7 @@ export const Customers: React.FC = () => {
           </Text>
           {record.territory && (
             <Text type="secondary" style={{ fontSize: '11px' }}>
-              🗺️ {record.territory.name}
+              <CompassOutlined style={{ marginRight: 4 }} />{record.territory.name}
             </Text>
           )}
         </Space>

@@ -3,13 +3,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import html2pdf from 'html2pdf.js';
 import {
   Button, Card, Dropdown, Form, Input, InputNumber, Modal,
-  Select, Space, Table, Tag, Typography, Badge, DatePicker, Popconfirm, Empty, App, Row, Col, Divider, Segmented
+  Select, Space, Table, Tag, Typography, Badge, DatePicker, Popconfirm, Empty, App, Row, Col, Divider, Segmented, Popover
 } from 'antd';
 import {
   DollarOutlined, EyeOutlined, ReloadOutlined, SendOutlined,
   CheckCircleOutlined, CloseCircleOutlined,
   FilePdfOutlined, BankOutlined, MoreOutlined,
-  DownloadOutlined, PhoneOutlined, MailOutlined, EnvironmentOutlined, EditOutlined, PrinterOutlined
+  DownloadOutlined, PhoneOutlined, MailOutlined, EnvironmentOutlined, EditOutlined, PrinterOutlined,
+  AuditOutlined, InboxOutlined, StarFilled
 } from '@ant-design/icons';
 import { api } from '../../services/api';
 import { CURRENCY } from '../../types/index';
@@ -55,7 +56,7 @@ interface InvoiceRecord {
   paidAmount: number; balanceDue: number;
   notes?: string | null;
   customer: { id: string; code: string; name: string; phone?: string; address?: string; township?: string; creditLimit?: any };
-  order?: { id: string; orderNumber: string; status: string; branch?: { id: string; name: string; code: string; address?: string | null; phone?: string | null; email?: string | null }; salesRep?: { id: string; code: string; user?: { firstName: string; lastName: string } }; paymentMethod?: string | null; paymentReference?: string | null; paymentNotes?: string | null };
+  order?: { id: string; orderNumber: string; status: string; notes?: string | null; branch?: { id: string; name: string; code: string; address?: string | null; phone?: string | null; email?: string | null }; salesRep?: { id: string; code: string; user?: { firstName: string; lastName: string } }; paymentMethod?: string | null; paymentReference?: string | null; paymentNotes?: string | null };
   items?: InvoiceItem[];
   payments?: PaymentRecord[];
 }
@@ -101,6 +102,79 @@ const numberToWords = (num: number): string => {
   return result.charAt(0).toUpperCase() + result.slice(1) + ' Kyats Only';
 };
 
+const DueDatePopoverContent: React.FC<{
+  currentDate: string;
+  onSelect: (date: dayjs.Dayjs) => void;
+}> = ({ currentDate, onSelect }) => {
+  return (
+    <div style={{ width: 230, padding: '4px 2px' }}>
+      <div style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', marginBottom: 8 }}>
+        Change Due Date
+      </div>
+      <Space direction="vertical" style={{ width: '100%' }} size={8}>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <Button
+            size="small"
+            style={{ flex: 1, borderRadius: 6, fontSize: '11px', fontWeight: 600, color: '#4F46E5', borderColor: '#c7d2fe' }}
+            onClick={() => onSelect(dayjs().add(14, 'day'))}
+          >
+            Auto 14 Days
+          </Button>
+          <Button
+            size="small"
+            style={{ flex: 1, borderRadius: 6, fontSize: '11px', fontWeight: 600 }}
+            onClick={() => onSelect(dayjs().add(30, 'day'))}
+          >
+            30 Days
+          </Button>
+        </div>
+        <div>
+          <Text style={{ fontSize: '11px', color: '#64748b', display: 'block', marginBottom: 4 }}>
+            Or Pick Custom Date:
+          </Text>
+          <DatePicker
+            size="small"
+            style={{ width: '100%', borderRadius: 6 }}
+            value={currentDate ? dayjs(currentDate) : undefined}
+            onChange={(d) => {
+              if (d) onSelect(d);
+            }}
+            format="YYYY-MM-DD"
+            allowClear={false}
+          />
+        </div>
+      </Space>
+    </div>
+  );
+};
+
+const chunkInvoiceItems = (items: any[]) => {
+  if (!items || items.length <= 6) {
+    return [items || []];
+  }
+
+  const chunks: any[][] = [];
+  let remaining = [...items];
+
+  while (remaining.length > 0) {
+    if (remaining.length <= 6) {
+      chunks.push(remaining);
+      break;
+    }
+    if (remaining.length <= 12) {
+      const take = Math.ceil(remaining.length / 2);
+      chunks.push(remaining.slice(0, take));
+      remaining = remaining.slice(take);
+    } else {
+      const take = 9;
+      chunks.push(remaining.slice(0, take));
+      remaining = remaining.slice(take);
+    }
+  }
+
+  return chunks;
+};
+
 export const Invoices: React.FC = () => {
   const { message } = App.useApp();
   const { user } = useAuthStore();
@@ -141,11 +215,12 @@ export const Invoices: React.FC = () => {
     message.loading({ content: `Generating ${copySuffix} PDF download...`, key: msgKey });
 
     const opt = {
-      margin:       [0.25, 0.25, 0.25, 0.25],
+      margin:       [0.2, 0.2, 0.2, 0.2],
       filename:     `Invoice-${detail.invoiceNumber}-${copySuffix}.pdf`,
       image:        { type: 'jpeg', quality: 0.98 },
       html2canvas:  { scale: 2.5, useCORS: true, letterRendering: true },
-      jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' }
+      jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' },
+      pagebreak:    { mode: ['css', 'legacy'] }
     };
 
     // @ts-ignore
@@ -358,6 +433,23 @@ export const Invoices: React.FC = () => {
     }
   };
 
+  const handleUpdateDueDate = async (invoiceId: string, newDate: dayjs.Dayjs) => {
+    try {
+      const res = await api.patch(`/invoices/${invoiceId}/due-date`, {
+        dueDate: newDate.toISOString(),
+      });
+      if (res.data.success) {
+        message.success(`Due date updated to ${newDate.format('DD MMM YYYY')}`);
+        fetchInvoices();
+        if (detail && detail.id === invoiceId) {
+          loadDetail(invoiceId, activeCopy);
+        }
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Failed to update due date');
+    }
+  };
+
   const updateStatus = async (invoice: InvoiceRecord, nextStatus: string) => {
     try {
       setActionLoading(true);
@@ -440,15 +532,30 @@ export const Invoices: React.FC = () => {
       title: 'Due Date',
       dataIndex: 'dueDate',
       key: 'dueDate',
-      width: 105,
-      render: (d: string, r: InvoiceRecord) => (
-        <Space size={4}>
-          <Text style={{ color: isOverdue(d, r.balanceDue) ? '#DC2626' : undefined, fontWeight: isOverdue(d, r.balanceDue) ? 600 : undefined }}>
-            {formatDate(d)}
-          </Text>
-          {isOverdue(d, r.balanceDue) && <Badge status="error" title="Overdue" />}
-        </Space>
-      ),
+      width: 125,
+      render: (d: string, r: InvoiceRecord) => {
+        const canEdit = (isFinanceOrAdmin || isSRAdmin) && !['PAID', 'CANCELLED'].includes(r.status);
+        const dateContent = (
+          <Space size={4} style={{ cursor: canEdit ? 'pointer' : 'default' }}>
+            <Text style={{ color: isOverdue(d, r.balanceDue) ? '#DC2626' : undefined, fontWeight: isOverdue(d, r.balanceDue) ? 600 : undefined }}>
+              {formatDate(d)}
+            </Text>
+            {isOverdue(d, r.balanceDue) && <Badge status="error" title="Overdue" />}
+            {canEdit && <EditOutlined style={{ fontSize: '11px', color: '#6366F1' }} />}
+          </Space>
+        );
+
+        if (!canEdit) return dateContent;
+
+        return (
+          <Popover
+            content={<DueDatePopoverContent currentDate={d} onSelect={(newDate) => handleUpdateDueDate(r.id, newDate)} />}
+            trigger="click"
+          >
+            {dateContent}
+          </Popover>
+        );
+      },
     },
     {
       title: 'Status',
@@ -618,6 +725,14 @@ export const Invoices: React.FC = () => {
           .invoice-table .ant-table-tbody > tr > td {
             border-bottom: 1px solid #f0f0f0 !important;
           }
+          .invoice-page-sheet {
+            page-break-after: always;
+            break-after: page;
+          }
+          .invoice-page-sheet:last-child {
+            page-break-after: avoid;
+            break-after: avoid;
+          }
           @media print {
             body * {
               visibility: hidden;
@@ -638,12 +753,27 @@ export const Invoices: React.FC = () => {
               left: 0 !important;
               top: 0 !important;
               width: 100% !important;
-              padding: 24px !important;
+              padding: 0 !important;
               margin: 0 !important;
               border: none !important;
               box-shadow: none !important;
-              background: #fff !important;
+              background: transparent !important;
               z-index: 999999 !important;
+            }
+            .invoice-page-sheet {
+              page-break-after: always !important;
+              break-after: page !important;
+              padding: 24px 28px !important;
+              margin: 0 !important;
+              border: none !important;
+              box-shadow: none !important;
+              min-height: 100vh !important;
+              box-sizing: border-box !important;
+              background: #fff !important;
+            }
+            .invoice-page-sheet:last-child {
+              page-break-after: avoid !important;
+              break-after: avoid !important;
             }
             .no-print {
               display: none !important;
@@ -672,9 +802,9 @@ export const Invoices: React.FC = () => {
                   value={activeCopy}
                   onChange={(val) => setActiveCopy(val as InvoiceCopyType)}
                   options={[
-                    { label: '★ Original Copy', value: 'ORIGINAL' },
-                    { label: '📦 Warehouse Copy', value: 'WAREHOUSE' },
-                    { label: '💼 Sales Rep Copy', value: 'SALES_REP' },
+                    { label: <span><StarFilled style={{ marginRight: 6, color: '#f59e0b' }} />Original Copy</span>, value: 'ORIGINAL' },
+                    { label: <span><InboxOutlined style={{ marginRight: 6 }} />Warehouse Copy</span>, value: 'WAREHOUSE' },
+                    { label: <span><AuditOutlined style={{ marginRight: 6 }} />Sales Rep Copy</span>, value: 'SALES_REP' },
                   ]}
                   style={{ fontWeight: 600 }}
                 />
@@ -704,528 +834,645 @@ export const Invoices: React.FC = () => {
             </div>
 
             {/* Invoice Body */}
-            <div id={`invoice-print-${detail.id}`} className="invoice-printable-sheet" style={{ position: 'relative', overflow: 'hidden', padding: '36px', background: '#ffffff', borderRadius: '12px', border: '1px solid #e8e8e8', fontFamily: 'Inter, system-ui, sans-serif' }}>
-              {/* Top Dynamic Copy Banner */}
-              <div style={{
-                margin: '-36px -36px 24px -36px',
-                padding: '10px 24px',
-                background: activeCopy === 'WAREHOUSE'
-                  ? 'linear-gradient(90deg, #0f766e 0%, #0d9488 100%)'
-                  : activeCopy === 'SALES_REP'
-                    ? 'linear-gradient(90deg, #6d28d9 0%, #7c3aed 100%)'
-                    : 'linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%)',
-                color: '#ffffff',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                borderRadius: '12px 12px 0 0',
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontSize: '16px' }}>
-                    {activeCopy === 'WAREHOUSE' ? '📦' : activeCopy === 'SALES_REP' ? '💼' : '★'}
-                  </span>
-                  <div>
-                    <div style={{ fontWeight: 900, fontSize: '13px', letterSpacing: '0.8px', textTransform: 'uppercase' }}>
-                      {activeCopy === 'WAREHOUSE'
-                        ? 'WAREHOUSE & DISPATCH COPY'
-                        : activeCopy === 'SALES_REP'
-                          ? 'SALES REPRESENTATIVE (SR) COPY'
-                          : 'ORIGINAL COMMERCIAL INVOICE'}
-                    </div>
-                    <div style={{ fontSize: '11px', opacity: 0.9, fontWeight: 400 }}>
-                      {activeCopy === 'WAREHOUSE'
-                        ? 'STORE & INVENTORY RECORD · PHYSICAL GOODS DISPATCH & PACKING VERIFICATION'
-                        : activeCopy === 'SALES_REP'
-                          ? 'FIELD SALES & PAYMENT COLLECTION COPY · CUSTOMER RECEIPT ACKNOWLEDGEMENT'
-                          : 'OFFICIAL CUSTOMER & FINANCE COMMERCIAL COPY'}
-                    </div>
-                  </div>
-                </div>
-                <div style={{
-                  background: 'rgba(255, 255, 255, 0.2)',
-                  padding: '4px 12px',
-                  borderRadius: '20px',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  letterSpacing: '0.5px'
-                }}>
-                  {activeCopy === 'WAREHOUSE' ? 'STORE & DISPATCH' : activeCopy === 'SALES_REP' ? 'FIELD SALES' : 'ORIGINAL'}
-                </div>
-              </div>
+            {(() => {
+              const itemChunks = chunkInvoiceItems(detail.items || []);
+              const totalPages = itemChunks.length;
+              let currentStartIndex = 0;
 
-              {/* Diagonal Text Watermark */}
-              <div style={{
-                position: 'absolute',
-                top: 0, left: 0, right: 0, bottom: 0,
-                pointerEvents: 'none',
-                zIndex: 0,
-                userSelect: 'none',
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                overflow: 'hidden'
-              }}>
-                <div style={{
-                  transform: 'rotate(-35deg)',
-                  whiteSpace: 'nowrap',
-                  fontSize: '56px',
-                  fontWeight: 900,
-                  color: activeCopy === 'WAREHOUSE' ? '#0f766e' : activeCopy === 'SALES_REP' ? '#6d28d9' : '#1d4ed8',
-                  opacity: 0.07,
-                  letterSpacing: '2px',
-                  textTransform: 'uppercase'
-                }}>
-                  {activeCopy === 'WAREHOUSE' ? 'WAREHOUSE / DISPATCH COPY' : activeCopy === 'SALES_REP' ? 'SALES REP (MSR) COPY' : 'ORIGINAL INVOICE'}
-                </div>
-              </div>
+              return (
+                <div id={`invoice-print-${detail.id}`} className="invoice-printable-sheet" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                  {itemChunks.map((chunk, pageIndex) => {
+                    const startIndex = currentStartIndex;
+                    currentStartIndex += chunk.length;
+                    const isLastPage = pageIndex === totalPages - 1;
 
-              {/* Header: Company Info | Invoice Title & Status */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px' }}>
-                <div>
-                  <img src="/men-logo-only.png" style={{ height: '45px', width: 'auto', display: 'block', marginBottom: '8px' }} alt="MEN Logo" />
-                  <p style={{ margin: '2px 0 6px 0', fontSize: '14px', color: '#666', fontWeight: 500 }}>Pharmaceutical Distribution</p>
-                  <p style={{ margin: '2px 0', fontSize: '12px', color: '#444' }}>{detail.order?.branch?.address || 'No. 42, Pyay Road, Yangon, Myanmar'}</p>
-                  <p style={{ margin: '2px 0', fontSize: '12px', color: '#444' }}>Phone: {detail.order?.branch?.phone || '01-2345678'} | Email: {detail.order?.branch?.email || 'billing@maxorder.com'}</p>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <h1 style={{ margin: 0, fontSize: '32px', fontWeight: 900, color: '#000', letterSpacing: '1px' }}>INVOICE</h1>
-                  <div style={{ marginTop: '8px' }}>
-                    <Tag color={STATUS_MAP[detail.status]?.color === 'warning' ? 'orange' : STATUS_MAP[detail.status]?.color} style={{ border: 'none', borderRadius: '12px', padding: '4px 14px', fontWeight: 700, fontSize: '12px' }}>
-                      {STATUS_MAP[detail.status]?.label || detail.status}
-                    </Tag>
-                  </div>
-                </div>
-              </div>
-              <hr style={{ border: 'none', borderTop: '1px solid #e8e8e8', marginBottom: '24px' }} />
-
-              {/* Grid: Invoice Details | Bill To */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '30px', marginBottom: '20px' }}>
-                {/* Left Column: Invoice Details */}
-                <div style={{ flex: 1, minWidth: '220px' }}>
-                  <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
-                    <tbody>
-                      {[
-                        { label: 'Invoice No', value: detail.invoiceNumber },
-                        { label: 'Invoice Date', value: dayjs(detail.invoiceDate).format('DD MMMM YYYY') },
-                        { label: 'Due Date', value: dayjs(detail.dueDate).format('DD MMMM YYYY') },
-                        { label: 'Order No', value: detail.order?.orderNumber || '—' },
-                        { label: 'Branch', value: detail.order?.branch?.name || '—' },
-                        { label: 'Customer Code', value: detail.customer?.code || '—' },
-                      ].map((row, i) => (
-                        <tr key={i}>
-                          <td style={{ width: '100px', padding: '4px 0', color: '#666', fontWeight: 500 }}>{row.label}</td>
-                          <td style={{ width: '15px', padding: '4px 0', color: '#666' }}>:</td>
-                          <td style={{ padding: '4px 0', fontWeight: 700, color: '#111' }}>{row.value}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Middle Column: Bill To */}
-                <div style={{ flex: 1.2, minWidth: '220px', fontSize: '12px' }}>
-                  <div style={{
-                    fontWeight: 800,
-                    color: activeCopy === 'WAREHOUSE' ? '#0f766e' : activeCopy === 'SALES_REP' ? '#6d28d9' : '#3f51b5',
-                    fontSize: '13px',
-                    letterSpacing: '0.5px',
-                    marginBottom: '8px'
-                  }}>
-                    BILL TO
-                  </div>
-                  <div style={{ fontWeight: 700, color: '#111', fontSize: '14px', marginBottom: '4px' }}>{detail.customer?.name}</div>
-                  {detail.customer?.phone && (
-                    <div style={{ color: '#4B5563', marginBottom: '4px' }}>Phone: {detail.customer.phone}</div>
-                  )}
-                  <div style={{ color: '#4B5563', lineHeight: 1.5 }}>
-                    {detail.customer?.address}
-                    {detail.customer?.township && `, ${detail.customer.township}`}
-                  </div>
-                </div>
-              </div>
-
-              {/* Department Specific Information Bar */}
-              {activeCopy === 'WAREHOUSE' && (
-                <div style={{
-                  background: '#f0fdfa',
-                  border: '1px solid #99f6e4',
-                  borderRadius: '8px',
-                  padding: '12px 16px',
-                  marginBottom: '20px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  gap: '16px',
-                  flexWrap: 'wrap'
-                }}>
-                  <div>
-                    <span style={{ fontSize: '11px', color: '#0f766e', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Dispatch Warehouse</span>
-                    <div style={{ fontWeight: 700, fontSize: '13px', color: '#134e4a' }}>{detail.order?.branch?.name || 'Central Store'}</div>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: '11px', color: '#0f766e', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Delivery Address</span>
-                    <div style={{ fontWeight: 600, fontSize: '12px', color: '#134e4a' }}>{detail.customer?.address}{detail.customer?.township ? `, ${detail.customer.township}` : ''}</div>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: '11px', color: '#0f766e', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Customer Contact</span>
-                    <div style={{ fontWeight: 600, fontSize: '12px', color: '#134e4a' }}>{detail.customer?.name} ({detail.customer?.phone || 'No Phone'})</div>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: '11px', color: '#0f766e', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Order Reference</span>
-                    <div style={{ fontWeight: 700, fontSize: '13px', color: '#134e4a' }}>{detail.order?.orderNumber || '—'}</div>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: '11px', color: '#0f766e', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Store Status</span>
-                    <div><Tag color="cyan" style={{ fontWeight: 700, margin: 0 }}>READY FOR PACKING & DISPATCH</Tag></div>
-                  </div>
-                </div>
-              )}
-
-              {activeCopy === 'SALES_REP' && (
-                <div style={{
-                  background: '#f5f3ff',
-                  border: '1px solid #ddd6fe',
-                  borderRadius: '8px',
-                  padding: '12px 16px',
-                  marginBottom: '20px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  gap: '16px',
-                  flexWrap: 'wrap'
-                }}>
-                  <div>
-                    <span style={{ fontSize: '11px', color: '#6d28d9', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Medical Sales Rep (MSR)</span>
-                    <div style={{ fontWeight: 700, fontSize: '13px', color: '#4c1d95' }}>
-                      {detail.order?.salesRep?.user ? `${detail.order.salesRep.user.firstName} ${detail.order.salesRep.user.lastName}` : (detail.order?.salesRep?.code || 'Assigned MSR')}
-                    </div>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: '11px', color: '#6d28d9', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>MSR Code</span>
-                    <div style={{ fontWeight: 600, fontSize: '12px', color: '#4c1d95' }}>{detail.order?.salesRep?.code || '—'}</div>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: '11px', color: '#6d28d9', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Payment Terms</span>
-                    <div style={{ fontWeight: 700, fontSize: '12px', color: '#4c1d95' }}>
-                      {detail.order?.paymentNotes?.includes('Cash Down') || detail.order?.paymentMethod === 'CASH_DOWN' ? 'Cash Down (COD)' : (detail.order?.paymentMethod ? detail.order.paymentMethod.replace(/_/g, ' ') : 'Credit Terms')}
-                    </div>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: '11px', color: '#6d28d9', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Collection Due Date</span>
-                    <div style={{ fontWeight: 700, fontSize: '12px', color: '#dc2626' }}>{dayjs(detail.dueDate).format('DD MMMM YYYY')}</div>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: '11px', color: '#6d28d9', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Balance To Collect</span>
-                    <div style={{ fontWeight: 800, fontSize: '14px', color: '#dc2626' }}>
-                      {Math.round(Number(detail.balanceDue)).toLocaleString()} {CURRENCY.symbol}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Product Table */}
-              <Table
-                className="invoice-table"
-                dataSource={detail.items?.map((it, idx) => ({ ...it, key: it.id || idx })) || []}
-                pagination={false}
-                size="small"
-                bordered={false}
-                style={{ marginBottom: '28px' }}
-                columns={[
-                  ...(activeCopy === 'WAREHOUSE' ? [{
-                    title: 'CHECK',
-                    key: 'check',
-                    width: 65,
-                    align: 'center' as const,
-                    render: () => (
-                      <div style={{ width: '18px', height: '18px', border: '2px solid #0f766e', borderRadius: '3px', margin: '0 auto', background: '#fff' }} />
-                    )
-                  }] : []),
-                  {
-                    title: 'No.',
-                    width: 50,
-                    align: 'center' as const,
-                    render: (_: any, __: any, idx: number) => <span style={{ color: '#000', fontSize: '13px', fontWeight: 500 }}>{idx + 1}</span>,
-                  },
-                  {
-                    title: 'PRODUCT',
-                    key: 'product',
-                    render: (_: any, r: any) => {
-                      const desc = r.productName || r.description || '';
-                      const batchRegex = /\(Batch:\s*([^)]+)\)/i;
-                      const match = desc.match(batchRegex);
-                      const pName = (match ? desc.replace(batchRegex, '') : desc)
-                        .replace('(FOC)', '').replace('(Sample)', '').replace('(Promo Free)', '').trim();
-                      const isFOC = desc.includes('(FOC)');
-                      const isSample = desc.includes('(Sample)');
-                      const isPromoFree = desc.includes('(Promo Free)');
-                      return (
-                        <div style={{ fontWeight: 700, fontSize: '13px', color: '#111' }}>
-                          {pName}
-                          {isPromoFree && <Tag color="gold" style={{ marginLeft: 6, fontSize: '11px', borderRadius: 6 }}>Free (Promo)</Tag>}
-                          {isFOC && <Tag color="green" style={{ marginLeft: 6, fontSize: '11px', borderRadius: 6 }}>FOC</Tag>}
-                          {isSample && <Tag color="blue" style={{ marginLeft: 6, fontSize: '11px', borderRadius: 6 }}>Sample</Tag>}
+                    return (
+                      <div
+                        key={pageIndex}
+                        className={`invoice-page-sheet ${pageIndex < totalPages - 1 ? 'html2pdf__page-break' : ''}`}
+                        style={{
+                          position: 'relative',
+                          overflow: 'hidden',
+                          padding: '36px',
+                          background: '#ffffff',
+                          borderRadius: '12px',
+                          border: '1px solid #e8e8e8',
+                          fontFamily: 'Inter, system-ui, sans-serif',
+                          boxSizing: 'border-box',
+                        }}
+                      >
+                        {/* Top Dynamic Copy Banner */}
+                        <div style={{
+                          margin: '-36px -36px 24px -36px',
+                          padding: '10px 24px',
+                          background: activeCopy === 'WAREHOUSE'
+                            ? 'linear-gradient(90deg, #0f766e 0%, #0d9488 100%)'
+                            : activeCopy === 'SALES_REP'
+                              ? 'linear-gradient(90deg, #6d28d9 0%, #7c3aed 100%)'
+                              : 'linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%)',
+                          color: '#ffffff',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          borderRadius: '12px 12px 0 0',
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <span style={{ fontSize: '16px', display: 'flex', alignItems: 'center' }}>
+                              {activeCopy === 'WAREHOUSE' ? <InboxOutlined style={{ fontSize: '18px' }} /> : activeCopy === 'SALES_REP' ? <AuditOutlined style={{ fontSize: '18px' }} /> : <StarFilled style={{ fontSize: '18px', color: '#fbbf24' }} />}
+                            </span>
+                            <div>
+                              <div style={{ fontWeight: 900, fontSize: '13px', letterSpacing: '0.8px', textTransform: 'uppercase' }}>
+                                {activeCopy === 'WAREHOUSE'
+                                  ? 'WAREHOUSE & DISPATCH COPY'
+                                  : activeCopy === 'SALES_REP'
+                                    ? 'SALES REPRESENTATIVE (SR) COPY'
+                                    : 'ORIGINAL COMMERCIAL INVOICE'}
+                              </div>
+                              <div style={{ fontSize: '11px', opacity: 0.9, fontWeight: 400 }}>
+                                {activeCopy === 'WAREHOUSE'
+                                  ? 'STORE & INVENTORY RECORD · PHYSICAL GOODS DISPATCH & PACKING VERIFICATION'
+                                  : activeCopy === 'SALES_REP'
+                                    ? 'FIELD SALES & PAYMENT COLLECTION COPY · CUSTOMER RECEIPT ACKNOWLEDGEMENT'
+                                    : 'OFFICIAL CUSTOMER & FINANCE COMMERCIAL COPY'}
+                              </div>
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <div style={{
+                              background: 'rgba(255, 255, 255, 0.2)',
+                              padding: '4px 12px',
+                              borderRadius: '20px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              letterSpacing: '0.5px'
+                            }}>
+                              {activeCopy === 'WAREHOUSE' ? 'STORE & DISPATCH' : activeCopy === 'SALES_REP' ? 'FIELD SALES' : 'ORIGINAL'}
+                            </div>
+                            {totalPages > 1 && (
+                              <div style={{
+                                background: 'rgba(255, 255, 255, 0.3)',
+                                padding: '4px 10px',
+                                borderRadius: '20px',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                letterSpacing: '0.5px'
+                              }}>
+                                Page {pageIndex + 1} of {totalPages}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      );
-                    }
-                  },
-                  {
-                    title: 'BATCH',
-                    key: 'batch',
-                    width: 180,
-                    render: (_: any, r: any) => {
-                      const desc = r.productName || r.description || '';
-                      const batchRegex = /\(Batch:\s*([^)]+)\)/i;
-                      const match = desc.match(batchRegex);
-                      return <span style={{ fontSize: '12px', color: '#555' }}>{match ? match[1] : '—'}</span>;
-                    }
-                  },
-                  {
-                    title: activeCopy === 'WAREHOUSE' ? 'QTY (PACK)' : 'QTY',
-                    dataIndex: 'quantity',
-                    key: 'quantity',
-                    width: activeCopy === 'WAREHOUSE' ? 95 : 70,
-                    align: 'center' as const,
-                    render: (v: number) => (
-                      <span style={{ fontSize: '13px', fontWeight: 800, color: activeCopy === 'WAREHOUSE' ? '#0f766e' : '#000' }}>
-                        {v} {activeCopy === 'WAREHOUSE' ? <span style={{ fontSize: '10px', fontWeight: 600 }}>PACK</span> : ''}
-                      </span>
-                    ),
-                  },
-                  {
-                    title: 'UNIT PRICE',
-                    dataIndex: 'unitPrice',
-                    key: 'unitPrice',
-                    width: 120,
-                    align: 'right' as const,
-                    render: (v: number) => <span style={{ fontSize: '13px', fontWeight: 700, color: '#000' }}>{Math.round(Number(v)).toLocaleString()} {CURRENCY.symbol}</span>,
-                  },
-                  {
-                    title: 'TOTAL',
-                    dataIndex: 'totalPrice',
-                    key: 'totalPrice',
-                    width: 120,
-                    align: 'right' as const,
-                    render: (v: number) => <span style={{ fontWeight: 700, fontSize: '13px', color: '#000' }}>{Math.round(Number(v)).toLocaleString()} {CURRENCY.symbol}</span>,
-                  },
-                ]}
-              />
 
-              {/* Bottom: Notes & Payment Info | Totals */}
-              <div style={{ display: 'flex', gap: '30px', marginTop: '24px', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-                {/* Left Side: Notes & Payment Info */}
-                <div style={{ flex: 1.3, fontSize: '12px' }}>
-                  <div style={{ marginBottom: '14px' }}>
-                    <span style={{ fontWeight: 700, color: '#000' }}>Amount in Words:</span>
-                    <div style={{ color: '#555', marginTop: '4px', fontStyle: 'italic', fontWeight: 500 }}>{numberToWords(detail.totalAmount)}</div>
-                  </div>
-                  
-                  <div style={{ marginBottom: '18px' }}>
-                    <div style={{ fontWeight: 800, color: '#3f51b5', fontSize: '12px', letterSpacing: '0.5px', marginBottom: '6px' }}>NOTES</div>
-                    <ol style={{ paddingLeft: '14px', margin: 0, color: '#555', lineHeight: 1.6 }}>
-                      <li>Please make payment before the due date.</li>
-                      <li>Goods once sold will not be returned or exchanged.</li>
-                    </ol>
-                  </div>
+                        {/* Diagonal Text Watermark */}
+                        <div style={{
+                          position: 'absolute',
+                          top: 0, left: 0, right: 0, bottom: 0,
+                          pointerEvents: 'none',
+                          zIndex: 0,
+                          userSelect: 'none',
+                          display: 'flex',
+                          justifyContent: 'center',
+                          alignItems: 'center',
+                          overflow: 'hidden'
+                        }}>
+                          <div style={{
+                            transform: 'rotate(-35deg)',
+                            whiteSpace: 'nowrap',
+                            fontSize: '56px',
+                            fontWeight: 900,
+                            color: activeCopy === 'WAREHOUSE' ? '#0f766e' : activeCopy === 'SALES_REP' ? '#6d28d9' : '#1d4ed8',
+                            opacity: 0.07,
+                            letterSpacing: '2px',
+                            textTransform: 'uppercase'
+                          }}>
+                            {activeCopy === 'WAREHOUSE' ? 'WAREHOUSE / DISPATCH COPY' : activeCopy === 'SALES_REP' ? 'SALES REP (MSR) COPY' : 'ORIGINAL INVOICE'}
+                          </div>
+                        </div>
 
-                  <div>
-                    <div style={{ fontWeight: 800, color: '#3f51b5', fontSize: '12px', letterSpacing: '0.5px', marginBottom: '8px' }}>PAYMENT INFORMATION</div>
-                    <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
-                      <tbody>
-                        <tr>
-                          <td style={{ width: '110px', padding: '3px 0', color: '#666', fontWeight: 500 }}>Payment Term</td>
-                          <td style={{ width: '15px', padding: '3px 0', color: '#666' }}>:</td>
-                          <td style={{ padding: '3px 0', fontWeight: 700, color: '#111' }}>
-                            {(() => {
-                              const notes = detail.order?.paymentNotes || '';
-                              const method = detail.order?.paymentMethod || '';
-                              if (!method && !detail.payments?.length) return 'Credit';
-                              if (notes.includes('Cash Down') || method === 'CASH_DOWN') return 'Cash Down';
-                              if (method) return method.replace(/_/g, ' ');
-                              return 'Credit';
-                            })()}
-                          </td>
-                        </tr>
-                        {(detail.order?.paymentMethod || (detail.payments && detail.payments.length > 0)) && (
-                          <tr>
-                            <td style={{ padding: '3px 0', color: '#666', fontWeight: 500 }}>Payment Method</td>
-                            <td style={{ padding: '3px 0', color: '#666' }}>:</td>
-                            <td style={{ padding: '3px 0', fontWeight: 700, color: '#111' }}>
-                              {detail.payments?.[0]?.paymentMethod?.replace(/_/g, ' ') || detail.order?.paymentMethod?.replace(/_/g, ' ') || '—'}
-                            </td>
-                          </tr>
+                        {/* Header: Company Info | Invoice Title & Status */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', position: 'relative', zIndex: 1 }}>
+                          <div>
+                            <img src="/men-logo-only.png" style={{ height: '45px', width: 'auto', display: 'block', marginBottom: '8px' }} alt="MEN Logo" />
+                            <p style={{ margin: '2px 0 6px 0', fontSize: '14px', color: '#666', fontWeight: 500 }}>Pharmaceutical Distribution</p>
+                            <p style={{ margin: '2px 0', fontSize: '12px', color: '#444' }}>{detail.order?.branch?.address || 'No. 42, Pyay Road, Yangon, Myanmar'}</p>
+                            <p style={{ margin: '2px 0', fontSize: '12px', color: '#444' }}>Phone: {detail.order?.branch?.phone || '01-2345678'} | Email: {detail.order?.branch?.email || 'billing@maxorder.com'}</p>
+                          </div>
+                          <div style={{ textAlign: 'right' }}>
+                            <h1 style={{ margin: 0, fontSize: '32px', fontWeight: 900, color: '#000', letterSpacing: '1px' }}>INVOICE</h1>
+                            <div style={{ marginTop: '8px', display: 'flex', gap: '8px', justifyContent: 'flex-end', alignItems: 'center' }}>
+                              {totalPages > 1 && (
+                                <Tag color="blue" style={{ border: 'none', borderRadius: '12px', padding: '3px 10px', fontWeight: 700, fontSize: '11px', margin: 0 }}>
+                                  Page {pageIndex + 1} / {totalPages}
+                                </Tag>
+                              )}
+                              <Tag color={STATUS_MAP[detail.status]?.color === 'warning' ? 'orange' : STATUS_MAP[detail.status]?.color} style={{ border: 'none', borderRadius: '12px', padding: '4px 14px', fontWeight: 700, fontSize: '12px', margin: 0 }}>
+                                {STATUS_MAP[detail.status]?.label || detail.status}
+                              </Tag>
+                            </div>
+                          </div>
+                        </div>
+                        <hr style={{ border: 'none', borderTop: '1px solid #e8e8e8', marginBottom: '24px' }} />
+
+                        {/* Grid: Invoice Details | Bill To */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '30px', marginBottom: '20px', position: 'relative', zIndex: 1 }}>
+                          {/* Left Column: Invoice Details */}
+                          <div style={{ flex: 1, minWidth: '220px' }}>
+                            <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
+                              <tbody>
+                                {[
+                                  { label: 'Invoice No', value: detail.invoiceNumber },
+                                  { label: 'Invoice Date', value: dayjs(detail.invoiceDate).format('DD MMMM YYYY') },
+                                  {
+                                    label: 'Due Date',
+                                    value: (
+                                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                        <span>{dayjs(detail.dueDate).format('DD MMMM YYYY')}</span>
+                                        {canEditInvoice && (
+                                          <span className="no-print">
+                                            <Popover
+                                              content={
+                                                <DueDatePopoverContent
+                                                  currentDate={detail.dueDate}
+                                                  onSelect={(newDate) => handleUpdateDueDate(detail.id, newDate)}
+                                                />
+                                              }
+                                              trigger="click"
+                                            >
+                                              <Button
+                                                type="link"
+                                                size="small"
+                                                icon={<EditOutlined />}
+                                                style={{ padding: 0, height: 'auto', fontSize: '11px', color: '#4F46E5' }}
+                                              >
+                                                Change
+                                              </Button>
+                                            </Popover>
+                                          </span>
+                                        )}
+                                      </span>
+                                    ),
+                                  },
+                                  { label: 'Order No', value: detail.order?.orderNumber || '—' },
+                                  { label: 'Branch', value: detail.order?.branch?.name || '—' },
+                                  { label: 'Customer Code', value: detail.customer?.code || '—' },
+                                ].map((row, i) => (
+                                  <tr key={i}>
+                                    <td style={{ width: '100px', padding: '4px 0', color: '#666', fontWeight: 500 }}>{row.label}</td>
+                                    <td style={{ width: '15px', padding: '4px 0', color: '#666' }}>:</td>
+                                    <td style={{ padding: '4px 0', fontWeight: 700, color: '#111' }}>{row.value}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          {/* Middle Column: Bill To */}
+                          <div style={{ flex: 1.2, minWidth: '220px', fontSize: '12px' }}>
+                            <div style={{
+                              fontWeight: 800,
+                              color: activeCopy === 'WAREHOUSE' ? '#0f766e' : activeCopy === 'SALES_REP' ? '#6d28d9' : '#3f51b5',
+                              fontSize: '13px',
+                              letterSpacing: '0.5px',
+                              marginBottom: '8px'
+                            }}>
+                              BILL TO
+                            </div>
+                            <div style={{ fontWeight: 700, color: '#111', fontSize: '14px', marginBottom: '4px' }}>{detail.customer?.name}</div>
+                            {detail.customer?.phone && (
+                              <div style={{ color: '#4B5563', marginBottom: '4px' }}>Phone: {detail.customer.phone}</div>
+                            )}
+                            <div style={{ color: '#4B5563', lineHeight: 1.5 }}>
+                              {detail.customer?.address}
+                              {detail.customer?.township && `, ${detail.customer.township}`}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Department Specific Information Bar */}
+                        {activeCopy === 'WAREHOUSE' && (
+                          <div style={{
+                            background: '#f0fdfa',
+                            border: '1px solid #99f6e4',
+                            borderRadius: '8px',
+                            padding: '12px 16px',
+                            marginBottom: '20px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            gap: '16px',
+                            flexWrap: 'wrap',
+                            position: 'relative',
+                            zIndex: 1
+                          }}>
+                            <div>
+                              <span style={{ fontSize: '11px', color: '#0f766e', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Dispatch Warehouse</span>
+                              <div style={{ fontWeight: 700, fontSize: '13px', color: '#134e4a' }}>{detail.order?.branch?.name || 'Central Store'}</div>
+                            </div>
+                            <div>
+                              <span style={{ fontSize: '11px', color: '#0f766e', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Delivery Address</span>
+                              <div style={{ fontWeight: 600, fontSize: '12px', color: '#134e4a' }}>{detail.customer?.address}{detail.customer?.township ? `, ${detail.customer.township}` : ''}</div>
+                            </div>
+                            <div>
+                              <span style={{ fontSize: '11px', color: '#0f766e', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Customer Contact</span>
+                              <div style={{ fontWeight: 600, fontSize: '12px', color: '#134e4a' }}>{detail.customer?.name} ({detail.customer?.phone || 'No Phone'})</div>
+                            </div>
+                            <div>
+                              <span style={{ fontSize: '11px', color: '#0f766e', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Order Reference</span>
+                              <div style={{ fontWeight: 700, fontSize: '13px', color: '#134e4a' }}>{detail.order?.orderNumber || '—'}</div>
+                            </div>
+                            <div>
+                              <span style={{ fontSize: '11px', color: '#0f766e', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Store Status</span>
+                              <div><Tag color="cyan" style={{ fontWeight: 700, margin: 0 }}>READY FOR PACKING & DISPATCH</Tag></div>
+                            </div>
+                          </div>
                         )}
-                        <tr>
-                          <td style={{ padding: '3px 0', color: '#666', fontWeight: 500 }}>Reference No.</td>
-                          <td style={{ padding: '3px 0', color: '#666' }}>:</td>
-                          <td style={{ padding: '3px 0', fontWeight: 700, color: '#111' }}>{detail.payments?.[0]?.reference || detail.order?.paymentReference || '—'}</td>
-                        </tr>
-                        {detail.order?.salesRep?.user && (
-                          <tr>
-                            <td style={{ padding: '3px 0', color: '#666', fontWeight: 500 }}>Collected By</td>
-                            <td style={{ padding: '3px 0', color: '#666' }}>:</td>
-                            <td style={{ padding: '3px 0', fontWeight: 700, color: '#111' }}>
-                              {detail.order.salesRep.user.firstName} {detail.order.salesRep.user.lastName}
-                            </td>
-                          </tr>
+
+                        {activeCopy === 'SALES_REP' && (
+                          <div style={{
+                            background: '#f5f3ff',
+                            border: '1px solid #ddd6fe',
+                            borderRadius: '8px',
+                            padding: '12px 16px',
+                            marginBottom: '20px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            gap: '16px',
+                            flexWrap: 'wrap',
+                            position: 'relative',
+                            zIndex: 1
+                          }}>
+                            <div>
+                              <span style={{ fontSize: '11px', color: '#6d28d9', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Medical Sales Rep (MSR)</span>
+                              <div style={{ fontWeight: 700, fontSize: '13px', color: '#4c1d95' }}>
+                                {detail.order?.salesRep?.user ? `${detail.order.salesRep.user.firstName} ${detail.order.salesRep.user.lastName}` : (detail.order?.salesRep?.code || 'Assigned MSR')}
+                              </div>
+                            </div>
+                            <div>
+                              <span style={{ fontSize: '11px', color: '#6d28d9', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>MSR Code</span>
+                              <div style={{ fontWeight: 600, fontSize: '12px', color: '#4c1d95' }}>{detail.order?.salesRep?.code || '—'}</div>
+                            </div>
+                            <div>
+                              <span style={{ fontSize: '11px', color: '#6d28d9', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Payment Terms</span>
+                              <div style={{ fontWeight: 700, fontSize: '12px', color: '#4c1d95' }}>
+                                {detail.order?.paymentNotes?.includes('Cash Down') || detail.order?.paymentMethod === 'CASH_DOWN' ? 'Cash Down (COD)' : (detail.order?.paymentMethod ? detail.order.paymentMethod.replace(/_/g, ' ') : 'Credit Terms')}
+                              </div>
+                            </div>
+                            <div>
+                              <span style={{ fontSize: '11px', color: '#6d28d9', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Collection Due Date</span>
+                              <div style={{ fontWeight: 700, fontSize: '12px', color: '#dc2626' }}>{dayjs(detail.dueDate).format('DD MMMM YYYY')}</div>
+                            </div>
+                            <div>
+                              <span style={{ fontSize: '11px', color: '#6d28d9', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Balance To Collect</span>
+                              <div style={{ fontWeight: 800, fontSize: '14px', color: '#dc2626' }}>
+                                {Math.round(Number(detail.balanceDue)).toLocaleString()} {CURRENCY.symbol}
+                              </div>
+                            </div>
+                          </div>
                         )}
-                      </tbody>
-                    </table>
-                    <p style={{ margin: '8px 0 0 0', fontSize: '11px', color: '#666', fontStyle: 'italic' }}>Please send payment slip to our billing department.</p>
-                  </div>
-                </div>
 
-                {/* Right Side: Totals */}
-                <div style={{ width: '280px', fontSize: '13px' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <tbody>
-                      <tr>
-                        <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>Subtotal</td>
-                        <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#111' }}>{Math.round(Number(detail.subtotal)).toLocaleString()} {CURRENCY.symbol}</td>
-                      </tr>
-                      {Number(detail.discount) - Number(detail.manualDiscount || 0) > 0 && (
-                        <tr>
-                          <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>Promotion Discount</td>
-                          <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.discount) - Number(detail.manualDiscount || 0)).toLocaleString()} {CURRENCY.symbol}</td>
-                        </tr>
-                      )}
-                      {Number(detail.manualDiscount || 0) > 0 && (
-                        <tr>
-                          <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>
-                            {detail.discountCategory === 'TRADE_DISCOUNT' ? 'Trade Discount' :
-                             detail.discountCategory === 'TMA_DISCOUNT' ? 'TMA Discount' : 'Discount'}
-                            {detail.manualDiscountType === 'PERCENTAGE' && detail.manualDiscountRate ? ` (${detail.manualDiscountRate}%)` : ''}
-                          </td>
-                          <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.manualDiscount)).toLocaleString()} {CURRENCY.symbol}</td>
-                        </tr>
-                      )}
-                      {Number(detail.cashDownDiscount || 0) > 0 && (
-                        <tr>
-                          <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>COD Discount</td>
-                          <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.cashDownDiscount)).toLocaleString()} {CURRENCY.symbol}</td>
-                        </tr>
-                      )}
-                      {Number(detail.cashback || 0) > 0 && (
-                        <tr>
-                          <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>Cashback</td>
-                          <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.cashback)).toLocaleString()} {CURRENCY.symbol}</td>
-                        </tr>
-                      )}
-                      {Number(detail.partnerCommission || 0) > 0 && (
-                        <tr>
-                          <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>
-                            {detail.partnerCommissionCategory === 'DELIVERY' ? 'Delivery' : 'Partner Coms'}
-                            {detail.partnerCommissionType === 'PERCENTAGE' && detail.partnerCommissionRate ? ` (${detail.partnerCommissionRate}%)` : ''}
-                          </td>
-                          <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.partnerCommission)).toLocaleString()} {CURRENCY.symbol}</td>
-                        </tr>
-                      )}
-                      {Number(detail.tax || 0) > 0 && (
-                        <tr>
-                          <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>Tax</td>
-                          <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#111' }}>+{Math.round(Number(detail.tax)).toLocaleString()} {CURRENCY.symbol}</td>
-                        </tr>
-                      )}
-                      
-                      <tr style={{ borderTop: '1px solid #e8e8e8', borderBottom: '1px solid #e8e8e8' }}>
-                        <td style={{ padding: '10px 0', color: '#000', fontWeight: 800, fontSize: '14px' }}>TOTAL</td>
-                        <td style={{ padding: '10px 0', textAlign: 'right', fontWeight: 900, color: '#3f51b5', fontSize: '16px' }}>{Math.round(Number(detail.totalAmount)).toLocaleString()} {CURRENCY.symbol}</td>
-                      </tr>
+                        {/* Product Table for this chunk */}
+                        <Table
+                          className="invoice-table"
+                          dataSource={chunk.map((it: any, idx: number) => ({ ...it, key: it.id || (startIndex + idx) }))}
+                          pagination={false}
+                          size="small"
+                          bordered={false}
+                          style={{ marginBottom: isLastPage ? '28px' : '16px', position: 'relative', zIndex: 1 }}
+                          columns={[
+                            ...(activeCopy === 'WAREHOUSE' ? [{
+                              title: 'CHECK',
+                              key: 'check',
+                              width: 65,
+                              align: 'center' as const,
+                              render: () => (
+                                <div style={{ width: '18px', height: '18px', border: '2px solid #0f766e', borderRadius: '3px', margin: '0 auto', background: '#fff' }} />
+                              )
+                            }] : []),
+                            {
+                              title: 'No.',
+                              width: 50,
+                              align: 'center' as const,
+                              render: (_: any, __: any, idx: number) => <span style={{ color: '#000', fontSize: '13px', fontWeight: 500 }}>{startIndex + idx + 1}</span>,
+                            },
+                            {
+                              title: 'PRODUCT',
+                              key: 'product',
+                              render: (_: any, r: any) => {
+                                const desc = r.productName || r.description || '';
+                                const batchRegex = /\(Batch:\s*([^)]+)\)/i;
+                                const match = desc.match(batchRegex);
+                                const pName = (match ? desc.replace(batchRegex, '') : desc)
+                                  .replace('(FOC)', '').replace('(Sample)', '').replace('(Promo Free)', '').trim();
+                                const isFOC = desc.includes('(FOC)');
+                                const isSample = desc.includes('(Sample)');
+                                const isPromoFree = desc.includes('(Promo Free)');
+                                return (
+                                  <div style={{ fontWeight: 700, fontSize: '13px', color: '#111' }}>
+                                    {pName}
+                                    {isPromoFree && <Tag color="gold" style={{ marginLeft: 6, fontSize: '11px', borderRadius: 6 }}>Free (Promo)</Tag>}
+                                    {isFOC && <Tag color="green" style={{ marginLeft: 6, fontSize: '11px', borderRadius: 6 }}>FOC</Tag>}
+                                    {isSample && <Tag color="blue" style={{ marginLeft: 6, fontSize: '11px', borderRadius: 6 }}>Sample</Tag>}
+                                  </div>
+                                );
+                              }
+                            },
+                            {
+                              title: 'BATCH',
+                              key: 'batch',
+                              width: 180,
+                              render: (_: any, r: any) => {
+                                const desc = r.productName || r.description || '';
+                                const batchRegex = /\(Batch:\s*([^)]+)\)/i;
+                                const match = desc.match(batchRegex);
+                                return <span style={{ fontSize: '12px', color: '#555' }}>{match ? match[1] : '—'}</span>;
+                              }
+                            },
+                            {
+                              title: activeCopy === 'WAREHOUSE' ? 'QTY (PACK)' : 'QTY',
+                              dataIndex: 'quantity',
+                              key: 'quantity',
+                              width: activeCopy === 'WAREHOUSE' ? 95 : 70,
+                              align: 'center' as const,
+                              render: (v: number) => (
+                                <span style={{ fontSize: '13px', fontWeight: 800, color: activeCopy === 'WAREHOUSE' ? '#0f766e' : '#000' }}>
+                                  {v} {activeCopy === 'WAREHOUSE' ? <span style={{ fontSize: '10px', fontWeight: 600 }}>PACK</span> : ''}
+                                </span>
+                              ),
+                            },
+                            {
+                              title: 'UNIT PRICE',
+                              dataIndex: 'unitPrice',
+                              key: 'unitPrice',
+                              width: 120,
+                              align: 'right' as const,
+                              render: (v: number) => <span style={{ fontSize: '13px', fontWeight: 700, color: '#000' }}>{Math.round(Number(v)).toLocaleString()} {CURRENCY.symbol}</span>,
+                            },
+                            {
+                              title: 'TOTAL',
+                              dataIndex: 'totalPrice',
+                              key: 'totalPrice',
+                              width: 120,
+                              align: 'right' as const,
+                              render: (v: number) => <span style={{ fontWeight: 700, fontSize: '13px', color: '#000' }}>{Math.round(Number(v)).toLocaleString()} {CURRENCY.symbol}</span>,
+                            },
+                          ]}
+                        />
 
-                      <tr>
-                        <td style={{ padding: '8px 0 6px 0', color: '#555', fontWeight: 500 }}>Paid</td>
-                        <td style={{ padding: '8px 0 6px 0', textAlign: 'right', fontWeight: 700, color: '#10B981' }}>{Math.round(Number(detail.paidAmount)).toLocaleString()} {CURRENCY.symbol}</td>
-                      </tr>
+                        {/* Continuation Note if NOT last page */}
+                        {!isLastPage && (
+                          <div style={{
+                            padding: '12px 18px',
+                            background: '#f8fafc',
+                            border: '1px dashed #cbd5e1',
+                            borderRadius: '8px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginTop: '16px',
+                            position: 'relative',
+                            zIndex: 1
+                          }}>
+                            <span style={{ fontWeight: 600, color: '#475569', fontSize: '12px' }}>
+                              ... Continued on next page (Page {pageIndex + 2} of {totalPages})
+                            </span>
+                            <span style={{ fontWeight: 700, color: '#1e3a8a', fontSize: '12px' }}>
+                              Showing items {startIndex + 1} – {startIndex + chunk.length} of {detail.items?.length || 0}
+                            </span>
+                          </div>
+                        )}
 
-                      <tr style={{ borderTop: '1px solid #eaeaea' }}>
-                        <td style={{ padding: '10px 0', color: '#000', fontWeight: 800, fontSize: '14px' }}>BALANCE DUE</td>
-                        <td style={{ padding: '10px 0', textAlign: 'right', fontWeight: 900, color: '#DC2626', fontSize: '16px' }}>{Math.round(Number(detail.balanceDue)).toLocaleString()} {CURRENCY.symbol}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                        {/* Last Page: Notes & Payment Info | Totals & Signatures */}
+                        {isLastPage && (
+                          <>
+                            {/* Bottom: Notes & Payment Info | Totals */}
+                            <div style={{ display: 'flex', gap: '30px', marginTop: '24px', alignItems: 'flex-start', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
+                              {/* Left Side: Notes & Payment Info */}
+                              <div style={{ flex: 1.3, fontSize: '12px' }}>
+                                <div style={{ marginBottom: '14px' }}>
+                                  <span style={{ fontWeight: 700, color: '#000' }}>Amount in Words:</span>
+                                  <div style={{ color: '#555', marginTop: '4px', fontStyle: 'italic', fontWeight: 500 }}>{numberToWords(detail.totalAmount)}</div>
+                                </div>
+                                
+                                <div style={{ marginBottom: '18px' }}>
+                                  <div style={{ fontWeight: 800, color: '#3f51b5', fontSize: '12px', letterSpacing: '0.5px', marginBottom: '6px' }}>NOTES</div>
+                                  <ol style={{ paddingLeft: '14px', margin: 0, color: '#555', lineHeight: 1.6 }}>
+                                    <li>Please make payment before the due date.</li>
+                                    <li>{detail.order?.notes || detail.notes || '—'}</li>
+                                  </ol>
+                                </div>
 
-              {/* Dynamic Signatures Block based on Copy Type */}
-              <div style={{ marginTop: '28px', paddingTop: '16px', borderTop: '1px dashed #cbd5e1' }}>
-                {activeCopy === 'WAREHOUSE' ? (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px' }}>
-                    <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 6px', background: '#f8fafc' }}>
-                      <div style={{ height: '42px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
-                      <div style={{ fontWeight: 700, fontSize: '11px', color: '#0f766e' }}>1. PREPARED / PICKED BY</div>
-                      <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>Warehouse Storekeeper</div>
-                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
-                    </div>
-                    <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 6px', background: '#f8fafc' }}>
-                      <div style={{ height: '42px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
-                      <div style={{ fontWeight: 700, fontSize: '11px', color: '#0f766e' }}>2. CHECKED & PACKED BY</div>
-                      <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>Quality & Dispatch QC</div>
-                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
-                    </div>
-                    <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 6px', background: '#f8fafc' }}>
-                      <div style={{ height: '42px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
-                      <div style={{ fontWeight: 700, fontSize: '11px', color: '#0f766e' }}>3. DISPATCHED / DRIVER</div>
-                      <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>Delivery Agent / Vehicle No.</div>
-                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
-                    </div>
-                    <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 6px', background: '#f8fafc' }}>
-                      <div style={{ height: '42px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
-                      <div style={{ fontWeight: 700, fontSize: '11px', color: '#0f766e' }}>4. GOODS RECEIVED BY</div>
-                      <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>Customer Sign & Stamp</div>
-                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
-                    </div>
-                  </div>
-                ) : activeCopy === 'SALES_REP' ? (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '40px' }}>
-                    <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px', background: '#faf5ff' }}>
-                      <div style={{ height: '48px', borderBottom: '1px dashed #a855f7', marginBottom: '8px' }}></div>
-                      <div style={{ fontWeight: 700, fontSize: '12px', color: '#6d28d9' }}>SALES REPRESENTATIVE (MSR)</div>
-                      <div style={{ fontSize: '11px', color: '#7e22ce', marginTop: '2px' }}>
-                        {detail.order?.salesRep?.user ? `${detail.order.salesRep.user.firstName} ${detail.order.salesRep.user.lastName}` : (detail.order?.salesRep?.code || 'Representative Signature')}
+                                <div>
+                                  <div style={{ fontWeight: 800, color: '#3f51b5', fontSize: '12px', letterSpacing: '0.5px', marginBottom: '8px' }}>PAYMENT INFORMATION</div>
+                                  <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
+                                    <tbody>
+                                      <tr>
+                                        <td style={{ width: '110px', padding: '3px 0', color: '#666', fontWeight: 500 }}>Payment Term</td>
+                                        <td style={{ width: '15px', padding: '3px 0', color: '#666' }}>:</td>
+                                        <td style={{ padding: '3px 0', fontWeight: 700, color: '#111' }}>
+                                          {(() => {
+                                            const notes = detail.order?.paymentNotes || '';
+                                            const method = detail.order?.paymentMethod || '';
+                                            if (!method && !detail.payments?.length) return 'Credit';
+                                            if (notes.includes('Cash Down') || method === 'CASH_DOWN') return 'Cash Down';
+                                            if (method) return method.replace(/_/g, ' ');
+                                            return 'Credit';
+                                          })()}
+                                        </td>
+                                      </tr>
+                                      {(detail.order?.paymentMethod || (detail.payments && detail.payments.length > 0)) && (
+                                        <tr>
+                                          <td style={{ padding: '3px 0', color: '#666', fontWeight: 500 }}>Payment Method</td>
+                                          <td style={{ padding: '3px 0', color: '#666' }}>:</td>
+                                          <td style={{ padding: '3px 0', fontWeight: 700, color: '#111' }}>
+                                            {detail.payments?.[0]?.paymentMethod?.replace(/_/g, ' ') || detail.order?.paymentMethod?.replace(/_/g, ' ') || '—'}
+                                          </td>
+                                        </tr>
+                                      )}
+                                      <tr>
+                                        <td style={{ padding: '3px 0', color: '#666', fontWeight: 500 }}>Reference No.</td>
+                                        <td style={{ padding: '3px 0', color: '#666' }}>:</td>
+                                        <td style={{ padding: '3px 0', fontWeight: 700, color: '#111' }}>{detail.payments?.[0]?.reference || detail.order?.paymentReference || '—'}</td>
+                                      </tr>
+                                      {detail.order?.salesRep?.user && (
+                                        <tr>
+                                          <td style={{ padding: '3px 0', color: '#666', fontWeight: 500 }}>Collected By</td>
+                                          <td style={{ padding: '3px 0', color: '#666' }}>:</td>
+                                          <td style={{ padding: '3px 0', fontWeight: 700, color: '#111' }}>
+                                            {detail.order.salesRep.user.firstName} {detail.order.salesRep.user.lastName}
+                                          </td>
+                                        </tr>
+                                      )}
+                                    </tbody>
+                                  </table>
+                                  <p style={{ margin: '8px 0 0 0', fontSize: '11px', color: '#666', fontStyle: 'italic' }}>Please send payment slip to our billing department.</p>
+                                </div>
+                              </div>
+
+                              {/* Right Side: Totals */}
+                              <div style={{ width: '280px', fontSize: '13px' }}>
+                                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                                  <tbody>
+                                    <tr>
+                                      <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>Subtotal</td>
+                                      <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#111' }}>{Math.round(Number(detail.subtotal)).toLocaleString()} {CURRENCY.symbol}</td>
+                                    </tr>
+                                    {Number(detail.discount) - Number(detail.manualDiscount || 0) > 0 && (
+                                      <tr>
+                                        <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>Promotion Discount</td>
+                                        <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.discount) - Number(detail.manualDiscount || 0)).toLocaleString()} {CURRENCY.symbol}</td>
+                                      </tr>
+                                    )}
+                                    {Number(detail.manualDiscount || 0) > 0 && (
+                                      <tr>
+                                        <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>
+                                          {detail.discountCategory === 'TRADE_DISCOUNT' ? 'Trade Discount' :
+                                           detail.discountCategory === 'TMA_DISCOUNT' ? 'TMA Discount' : 'Discount'}
+                                          {detail.manualDiscountType === 'PERCENTAGE' && detail.manualDiscountRate ? ` (${detail.manualDiscountRate}%)` : ''}
+                                        </td>
+                                        <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.manualDiscount)).toLocaleString()} {CURRENCY.symbol}</td>
+                                      </tr>
+                                    )}
+                                    {Number(detail.cashDownDiscount || 0) > 0 && (
+                                      <tr>
+                                        <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>COD Discount</td>
+                                        <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.cashDownDiscount)).toLocaleString()} {CURRENCY.symbol}</td>
+                                      </tr>
+                                    )}
+                                    {Number(detail.cashback || 0) > 0 && (
+                                      <tr>
+                                        <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>Cashback</td>
+                                        <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.cashback)).toLocaleString()} {CURRENCY.symbol}</td>
+                                      </tr>
+                                    )}
+                                    {Number(detail.partnerCommission || 0) > 0 && (
+                                      <tr>
+                                        <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>
+                                          {detail.partnerCommissionCategory === 'DELIVERY' ? 'Delivery' : 'Partner Coms'}
+                                          {detail.partnerCommissionType === 'PERCENTAGE' && detail.partnerCommissionRate ? ` (${detail.partnerCommissionRate}%)` : ''}
+                                        </td>
+                                        <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#DC2626' }}>-{Math.round(Number(detail.partnerCommission)).toLocaleString()} {CURRENCY.symbol}</td>
+                                      </tr>
+                                    )}
+                                    {Number(detail.tax || 0) > 0 && (
+                                      <tr>
+                                        <td style={{ padding: '6px 0', color: '#555', fontWeight: 500 }}>Tax</td>
+                                        <td style={{ padding: '6px 0', textAlign: 'right', fontWeight: 700, color: '#111' }}>+{Math.round(Number(detail.tax)).toLocaleString()} {CURRENCY.symbol}</td>
+                                      </tr>
+                                    )}
+                                    
+                                    <tr style={{ borderTop: '1px solid #e8e8e8', borderBottom: '1px solid #e8e8e8' }}>
+                                      <td style={{ padding: '10px 0', color: '#000', fontWeight: 800, fontSize: '14px' }}>TOTAL</td>
+                                      <td style={{ padding: '10px 0', textAlign: 'right', fontWeight: 900, color: '#3f51b5', fontSize: '16px' }}>{Math.round(Number(detail.totalAmount)).toLocaleString()} {CURRENCY.symbol}</td>
+                                    </tr>
+
+                                    <tr>
+                                      <td style={{ padding: '8px 0 6px 0', color: '#555', fontWeight: 500 }}>Paid</td>
+                                      <td style={{ padding: '8px 0 6px 0', textAlign: 'right', fontWeight: 700, color: '#10B981' }}>{Math.round(Number(detail.paidAmount)).toLocaleString()} {CURRENCY.symbol}</td>
+                                    </tr>
+
+                                    <tr style={{ borderTop: '1px solid #eaeaea' }}>
+                                      <td style={{ padding: '10px 0', color: '#000', fontWeight: 800, fontSize: '14px' }}>BALANCE DUE</td>
+                                      <td style={{ padding: '10px 0', textAlign: 'right', fontWeight: 900, color: '#DC2626', fontSize: '16px' }}>{Math.round(Number(detail.balanceDue)).toLocaleString()} {CURRENCY.symbol}</td>
+                                    </tr>
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+
+                            {/* Dynamic Signatures Block based on Copy Type */}
+                            <div style={{ marginTop: '28px', paddingTop: '16px', borderTop: '1px dashed #cbd5e1', position: 'relative', zIndex: 1 }}>
+                              {activeCopy === 'WAREHOUSE' ? (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px' }}>
+                                  <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 6px', background: '#f8fafc' }}>
+                                    <div style={{ height: '42px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
+                                    <div style={{ fontWeight: 700, fontSize: '11px', color: '#0f766e' }}>1. PREPARED / PICKED BY</div>
+                                    <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>Warehouse Storekeeper</div>
+                                    <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
+                                  </div>
+                                  <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 6px', background: '#f8fafc' }}>
+                                    <div style={{ height: '42px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
+                                    <div style={{ fontWeight: 700, fontSize: '11px', color: '#0f766e' }}>2. CHECKED & PACKED BY</div>
+                                    <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>Quality & Dispatch QC</div>
+                                    <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
+                                  </div>
+                                  <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 6px', background: '#f8fafc' }}>
+                                    <div style={{ height: '42px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
+                                    <div style={{ fontWeight: 700, fontSize: '11px', color: '#0f766e' }}>3. DISPATCHED / DRIVER</div>
+                                    <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>Delivery Agent / Vehicle No.</div>
+                                    <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
+                                  </div>
+                                  <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 6px', background: '#f8fafc' }}>
+                                    <div style={{ height: '42px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
+                                    <div style={{ fontWeight: 700, fontSize: '11px', color: '#0f766e' }}>4. GOODS RECEIVED BY</div>
+                                    <div style={{ fontSize: '10px', color: '#64748b', marginTop: '2px' }}>Customer Sign & Stamp</div>
+                                    <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
+                                  </div>
+                                </div>
+                              ) : activeCopy === 'SALES_REP' ? (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '40px' }}>
+                                  <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px', background: '#faf5ff' }}>
+                                    <div style={{ height: '48px', borderBottom: '1px dashed #a855f7', marginBottom: '8px' }}></div>
+                                    <div style={{ fontWeight: 700, fontSize: '12px', color: '#6d28d9' }}>SALES REPRESENTATIVE (MSR)</div>
+                                    <div style={{ fontSize: '11px', color: '#7e22ce', marginTop: '2px' }}>
+                                      {detail.order?.salesRep?.user ? `${detail.order.salesRep.user.firstName} ${detail.order.salesRep.user.lastName}` : (detail.order?.salesRep?.code || 'Representative Signature')}
+                                    </div>
+                                    <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Collection Date: __________________</div>
+                                  </div>
+                                  <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px', background: '#faf5ff' }}>
+                                    <div style={{ height: '48px', borderBottom: '1px dashed #a855f7', marginBottom: '8px' }}></div>
+                                    <div style={{ fontWeight: 700, fontSize: '12px', color: '#6d28d9' }}>CUSTOMER ACKNOWLEDGEMENT & PAYMENT</div>
+                                    <div style={{ fontSize: '11px', color: '#7e22ce', marginTop: '2px' }}>Authorized Receiver Signature & Stamp</div>
+                                    <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '50px' }}>
+                                  <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px', background: '#f8fafc' }}>
+                                    <div style={{ height: '48px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
+                                    <div style={{ fontWeight: 700, fontSize: '12px', color: '#1e3a8a' }}>AUTHORIZED SIGNATURE</div>
+                                    <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>For Myanma Executive Network Co.,Ltd.</div>
+                                    <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Finance / Billing Department</div>
+                                  </div>
+                                  <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px', background: '#f8fafc' }}>
+                                    <div style={{ height: '48px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
+                                    <div style={{ fontWeight: 700, fontSize: '12px', color: '#1e3a8a' }}>CUSTOMER ACCEPTANCE</div>
+                                    <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>Received in Good Condition (Sign & Stamp)</div>
+                                    <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </>
+                        )}
+
+                        {/* Footer (Phone, Email, Branch Address, Page Number) */}
+                        <hr style={{ border: 'none', borderTop: '1px solid #e8e8e8', marginTop: isLastPage ? '30px' : '20px', marginBottom: '15px' }} />
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: '#666', paddingBottom: '4px', flexWrap: 'wrap', gap: '8px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <PhoneOutlined style={{ color: '#3f51b5' }} />
+                              <span>{detail.order?.branch?.phone || '01-2345678'}</span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <MailOutlined style={{ color: '#3f51b5' }} />
+                              <span>{detail.order?.branch?.email || 'billing@maxorder.com'}</span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <EnvironmentOutlined style={{ color: '#3f51b5' }} />
+                              <span>{detail.order?.branch?.address || 'No.42, Pyay Road, Yangon, Myanmar'}</span>
+                            </div>
+                          </div>
+                          {totalPages > 1 && (
+                            <div style={{ fontWeight: 700, color: '#334155' }}>
+                              Page {pageIndex + 1} of {totalPages}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Collection Date: __________________</div>
-                    </div>
-                    <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px', background: '#faf5ff' }}>
-                      <div style={{ height: '48px', borderBottom: '1px dashed #a855f7', marginBottom: '8px' }}></div>
-                      <div style={{ fontWeight: 700, fontSize: '12px', color: '#6d28d9' }}>CUSTOMER ACKNOWLEDGEMENT & PAYMENT</div>
-                      <div style={{ fontSize: '11px', color: '#7e22ce', marginTop: '2px' }}>Authorized Receiver Signature & Stamp</div>
-                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '50px' }}>
-                    <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px', background: '#f8fafc' }}>
-                      <div style={{ height: '48px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
-                      <div style={{ fontWeight: 700, fontSize: '12px', color: '#1e3a8a' }}>AUTHORIZED SIGNATURE</div>
-                      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>For Myanma Executive Network Co.,Ltd.</div>
-                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Finance / Billing Department</div>
-                    </div>
-                    <div style={{ textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '16px', background: '#f8fafc' }}>
-                      <div style={{ height: '48px', borderBottom: '1px dashed #94a3b8', marginBottom: '8px' }}></div>
-                      <div style={{ fontWeight: 700, fontSize: '12px', color: '#1e3a8a' }}>CUSTOMER ACCEPTANCE</div>
-                      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>Received in Good Condition (Sign & Stamp)</div>
-                      <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '4px' }}>Date: __________________</div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Footer */}
-              <hr style={{ border: 'none', borderTop: '1px solid #e8e8e8', marginTop: '30px', marginBottom: '15px' }} />
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '40px', fontSize: '11px', color: '#666', paddingBottom: '10px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <PhoneOutlined style={{ color: '#3f51b5' }} />
-                  <span>{detail.order?.branch?.phone || '01-2345678'}</span>
+                    );
+                  })}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <MailOutlined style={{ color: '#3f51b5' }} />
-                  <span>{detail.order?.branch?.email || 'billing@maxorder.com'}</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <EnvironmentOutlined style={{ color: '#3f51b5' }} />
-                  <span>{detail.order?.branch?.address || 'No.42, Pyay Road, Yangon, Myanmar'}</span>
-                </div>
-              </div>
-
-            </div>
+              );
+            })()}
 
             {/* Actions Panel Bottom */}
             <div className="no-print" style={{ marginTop: 20, display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
@@ -1336,9 +1583,17 @@ export const Invoices: React.FC = () => {
         <Form form={editForm} layout="vertical" onValuesChange={handleFormValuesChange} style={{ marginTop: 16 }}>
           <Row gutter={16}>
             <Col span={12}>
-              <Form.Item name="dueDate" label="Due Date" rules={[{ required: true, message: 'Due date is required' }]}>
+              <Form.Item name="dueDate" label="Due Date" rules={[{ required: true, message: 'Due date is required' }]} style={{ marginBottom: '8px' }}>
                 <DatePicker style={{ width: '100%', borderRadius: '10px' }} />
               </Form.Item>
+              <div style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
+                <Button size="small" style={{ borderRadius: 6, fontSize: '11px', fontWeight: 600, color: '#4F46E5', borderColor: '#c7d2fe' }} onClick={() => editForm.setFieldValue('dueDate', dayjs().add(14, 'day'))}>
+                  Auto 14 Days
+                </Button>
+                <Button size="small" style={{ borderRadius: 6, fontSize: '11px', fontWeight: 600 }} onClick={() => editForm.setFieldValue('dueDate', dayjs().add(30, 'day'))}>
+                  30 Days
+                </Button>
+              </div>
             </Col>
             <Col span={12}>
               <Form.Item name="tax" label="Tax Amount">

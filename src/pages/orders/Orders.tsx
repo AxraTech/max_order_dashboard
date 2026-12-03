@@ -39,6 +39,7 @@ interface OrderRecord {
   id: string; orderNumber: string; status: OrderStatus;
   orderDate: string; totalAmount: number; subtotal: number; tax: number;
   discount: number; notes: string | null;
+  paymentTerm?: string | null;
   discountCategory?: string | null;
   manualDiscount?: number | null;
   manualDiscountType?: string | null;
@@ -670,6 +671,16 @@ export const Orders: React.FC = () => {
               <Descriptions.Item label="Date">{formatDate(detailOrder.orderDate)}</Descriptions.Item>
               <Descriptions.Item label="Time">{formatTime(detailOrder.orderDate)}</Descriptions.Item>
               <Descriptions.Item label="Subtotal">{Math.round(Number(detailOrder.subtotal)).toLocaleString()} {CURRENCY.symbol}</Descriptions.Item>
+              <Descriptions.Item label="Payment Term">
+                <Tag color={
+                  detailOrder.paymentTerm === 'CASH_DOWN' ? 'green' :
+                  detailOrder.paymentTerm === 'CD' ? 'cyan' :
+                  detailOrder.paymentTerm === 'CONSIGNMENT' ? 'purple' :
+                  detailOrder.paymentTerm === 'PTRN' ? 'orange' : 'blue'
+                }>
+                  {detailOrder.paymentTerm || (Number(detailOrder.cashDownDiscount || 0) > 0 ? 'Cash Down (2%)' : 'Credit')}
+                </Tag>
+              </Descriptions.Item>
               {Number(detailOrder.discount) - Number(detailOrder.manualDiscount || 0) > 0 && (
                 <Descriptions.Item label="Promo Discount">
                   -{Math.round(Number(detailOrder.discount) - Number(detailOrder.manualDiscount || 0)).toLocaleString()} {CURRENCY.symbol}
