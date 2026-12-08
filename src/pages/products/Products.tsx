@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { formatDate } from '../../utils/date';
-import { Card, Typography, Table, Tag, Input, Select, Space, Row, Col, Tooltip, Button, Modal, Form, Switch, message, Popconfirm, Upload } from 'antd';
+import { Card, Typography, Table, Tag, Input, InputNumber, Select, Space, Row, Col, Tooltip, Button, Modal, Form, Switch, message, Popconfirm, Upload } from 'antd';
 import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, DownloadOutlined, UploadOutlined, FileExcelOutlined, FireOutlined } from '@ant-design/icons';
 import * as XLSX from 'xlsx-js-style';
 import { api } from '../../services/api';
@@ -936,12 +936,35 @@ export const Products: React.FC = () => {
             </Col>
           </Row>
 
-          {/* Pricing is managed batch-by-batch in Inventory Control */}
-          {/* 
-          <Form.Item name="dealerPrice" label="Dealer Price (MMK)">
-            <InputNumber min={0} style={{ width: '100%', borderRadius: '8px' }} placeholder="Dealer price" />
-          </Form.Item>
-          */}
+          <Row gutter={16}>
+            <Col span={8}>
+              <Form.Item
+                name="basePrice"
+                label="Base / Cost Price (MMK)"
+                rules={[{ type: 'number', min: 0, message: 'Must be >= 0' }]}
+              >
+                <InputNumber min={0} style={{ width: '100%', borderRadius: '8px' }} placeholder="0" />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item
+                name="sellingPrice"
+                label="Selling Price (MMK)"
+                rules={[{ required: true, message: 'Please input selling price!' }]}
+              >
+                <InputNumber min={0} style={{ width: '100%', borderRadius: '8px' }} placeholder="Selling price" />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item
+                name="dealerPrice"
+                label="Dealer Price (MMK)"
+                rules={[{ type: 'number', min: 0, message: 'Must be >= 0' }]}
+              >
+                <InputNumber min={0} style={{ width: '100%', borderRadius: '8px' }} placeholder="0" />
+              </Form.Item>
+            </Col>
+          </Row>
 
           <Row gutter={16}>
             <Col span={24}>
