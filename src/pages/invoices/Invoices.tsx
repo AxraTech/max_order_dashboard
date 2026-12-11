@@ -10,7 +10,7 @@ import {
   CheckCircleOutlined, CloseCircleOutlined,
   FilePdfOutlined, BankOutlined, MoreOutlined,
   DownloadOutlined, PhoneOutlined, MailOutlined, EnvironmentOutlined, EditOutlined, PrinterOutlined,
-  AuditOutlined, InboxOutlined, StarFilled
+  AuditOutlined, InboxOutlined, FileTextOutlined
 } from '@ant-design/icons';
 import { api } from '../../services/api';
 import { CURRENCY } from '../../types/index';
@@ -883,7 +883,7 @@ export const Invoices: React.FC = () => {
                   value={activeCopy}
                   onChange={(val) => setActiveCopy(val as InvoiceCopyType)}
                   options={[
-                    { label: <span><StarFilled style={{ marginRight: 6, color: '#f59e0b' }} />Original Copy</span>, value: 'ORIGINAL' },
+                    { label: <span><FileTextOutlined style={{ marginRight: 6, color: '#2563eb' }} />Original Copy</span>, value: 'ORIGINAL' },
                     { label: <span><InboxOutlined style={{ marginRight: 6 }} />Warehouse Copy</span>, value: 'WAREHOUSE' },
                     { label: <span><AuditOutlined style={{ marginRight: 6 }} />Sales Rep Copy</span>, value: 'SALES_REP' },
                   ]}
@@ -959,7 +959,7 @@ export const Invoices: React.FC = () => {
                         }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <span style={{ fontSize: '16px', display: 'flex', alignItems: 'center' }}>
-                              {activeCopy === 'WAREHOUSE' ? <InboxOutlined style={{ fontSize: '18px' }} /> : activeCopy === 'SALES_REP' ? <AuditOutlined style={{ fontSize: '18px' }} /> : <StarFilled style={{ fontSize: '18px', color: '#fbbf24' }} />}
+                              {activeCopy === 'WAREHOUSE' ? <InboxOutlined style={{ fontSize: '18px' }} /> : activeCopy === 'SALES_REP' ? <AuditOutlined style={{ fontSize: '18px' }} /> : <FileTextOutlined style={{ fontSize: '18px', color: '#ffffff' }} />}
                             </span>
                             <div>
                               <div style={{ fontWeight: 900, fontSize: '13px', letterSpacing: '0.8px', textTransform: 'uppercase' }}>
