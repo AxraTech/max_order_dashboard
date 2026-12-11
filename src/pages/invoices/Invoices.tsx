@@ -233,7 +233,134 @@ export const Invoices: React.FC = () => {
   };
 
   const handlePrint = () => {
-    window.print();
+    if (!detail) return;
+    const element = document.getElementById(`invoice-print-${detail.id}`);
+    if (!element) {
+      message.error('Invoice content is not ready to print');
+      return;
+    }
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(iframe);
+
+    const iframeWin = iframe.contentWindow;
+    const iframeDoc = iframe.contentDocument || iframeWin?.document;
+    if (!iframeWin || !iframeDoc) {
+      document.body.removeChild(iframe);
+      message.error('Failed to initialize print preview');
+      return;
+    }
+
+    // Collect current document stylesheets & style blocks so AntD tables/icons render identically
+    const headStyles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+      .map((node) => node.outerHTML)
+      .join('\n');
+
+    const copyLabel = activeCopy === 'WAREHOUSE' ? 'Warehouse Copy' : activeCopy === 'SALES_REP' ? 'SR Copy' : 'Original';
+
+    iframeDoc.open();
+    iframeDoc.write(`<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <base href="${window.location.origin}/" />
+    <title>Invoice ${detail.invoiceNumber} (${copyLabel})</title>
+    ${headStyles}
+    <style>
+      @page {
+        size: A4 portrait;
+        margin: 6mm;
+      }
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        overflow: visible !important;
+        width: 100% !important;
+        height: auto !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        color-adjust: exact !important;
+      }
+      .invoice-printable-sheet {
+        display: block !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .invoice-page-sheet {
+        page-break-after: always !important;
+        break-after: page !important;
+        margin: 0 !important;
+        border: none !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        background: #ffffff !important;
+        box-sizing: border-box !important;
+      }
+      .invoice-page-sheet:last-child {
+        page-break-after: auto !important;
+        break-after: auto !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    ${element.outerHTML}
+  </body>
+</html>`);
+    iframeDoc.close();
+
+    let printed = false;
+    const cleanup = () => {
+      setTimeout(() => {
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+      }, 500);
+    };
+
+    const triggerPrint = () => {
+      if (printed) return;
+      printed = true;
+      iframeWin.addEventListener('afterprint', cleanup, { once: true });
+      iframeWin.focus();
+      iframeWin.print();
+      // Fallback cleanup in case afterprint doesn't fire in some browsers
+      setTimeout(cleanup, 60000);
+    };
+
+    const images = Array.from(iframeDoc.images || []);
+    if (images.length === 0) {
+      setTimeout(triggerPrint, 150);
+    } else {
+      let loadedCount = 0;
+      const onImgDone = () => {
+        loadedCount += 1;
+        if (loadedCount >= images.length) {
+          setTimeout(triggerPrint, 100);
+        }
+      };
+      images.forEach((img) => {
+        if (img.complete) {
+          onImgDone();
+        } else {
+          img.addEventListener('load', onImgDone, { once: true });
+          img.addEventListener('error', onImgDone, { once: true });
+        }
+      });
+      // Safety fallback if any external image stalls
+      setTimeout(triggerPrint, 1200);
+    }
   };
 
   const fetchInvoices = useCallback(async () => {
@@ -732,52 +859,6 @@ export const Invoices: React.FC = () => {
           .invoice-page-sheet:last-child {
             page-break-after: avoid;
             break-after: avoid;
-          }
-          @media print {
-            body * {
-              visibility: hidden;
-            }
-            .ant-modal-root, .ant-modal-wrap, .ant-modal, .ant-modal-content, .ant-modal-body {
-              visibility: visible !important;
-              position: static !important;
-              padding: 0 !important;
-              margin: 0 !important;
-              background: transparent !important;
-              box-shadow: none !important;
-            }
-            .invoice-printable-sheet, .invoice-printable-sheet * {
-              visibility: visible !important;
-            }
-            .invoice-printable-sheet {
-              position: absolute !important;
-              left: 0 !important;
-              top: 0 !important;
-              width: 100% !important;
-              padding: 0 !important;
-              margin: 0 !important;
-              border: none !important;
-              box-shadow: none !important;
-              background: transparent !important;
-              z-index: 999999 !important;
-            }
-            .invoice-page-sheet {
-              page-break-after: always !important;
-              break-after: page !important;
-              padding: 24px 28px !important;
-              margin: 0 !important;
-              border: none !important;
-              box-shadow: none !important;
-              min-height: 100vh !important;
-              box-sizing: border-box !important;
-              background: #fff !important;
-            }
-            .invoice-page-sheet:last-child {
-              page-break-after: avoid !important;
-              break-after: avoid !important;
-            }
-            .no-print {
-              display: none !important;
-            }
           }
         `}</style>
 
