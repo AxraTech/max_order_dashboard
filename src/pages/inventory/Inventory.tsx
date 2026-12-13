@@ -680,9 +680,9 @@ export const Inventory: React.FC = () => {
       expiryDate: dayjs(batch.expiryDate),
       manufacturingDate: batch.manufacturingDate ? dayjs(batch.manufacturingDate) : null,
       categoryDescription: batch.categoryDescription,
-      damageStock: batch.damageStock ?? 0,
-      sampleQty: batch.sampleQty ?? 0,
-      focQty: batch.focQty ?? 0,
+      damageStock: Math.max(0, batch.damageStock ?? 0),
+      sampleQty: Math.max(0, batch.sampleQty ?? 0),
+      focQty: Math.max(0, batch.focQty ?? 0),
       notes: batch.notes,
       expiryAlertThreshold: batch.expiryAlertThreshold || 30,
     });
