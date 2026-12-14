@@ -1216,8 +1216,8 @@ export const Inventory: React.FC = () => {
       dataIndex: 'quantity',
       key: 'quantity',
       width: 110,
-      render: (qty: number, record: StockItem) => (
-        <span>{qty} {record.product.uom}</span>
+      render: (qty: number) => (
+        <span style={{ fontWeight: 600 }}>{(qty || 0).toLocaleString()}</span>
       ),
     },
     {
@@ -1231,7 +1231,7 @@ export const Inventory: React.FC = () => {
         return (
           <div>
             <span style={{ color: total > 0 ? '#F59E0B' : 'inherit', fontWeight: total > 0 ? 600 : 'normal' }}>
-              {total} {record.product.uom}
+              {total.toLocaleString()}
             </span>
             {manual > 0 && (
               <div style={{ marginTop: 2 }}>
@@ -1251,8 +1251,8 @@ export const Inventory: React.FC = () => {
       dataIndex: 'returnedQty',
       key: 'returnedQty',
       width: 110,
-      render: (val: number, record: StockItem) => (
-        <span style={{ color: val > 0 ? '#10B981' : 'inherit' }}>{val || 0} {record.product.uom}</span>
+      render: (val: number) => (
+        <span style={{ color: val > 0 ? '#10B981' : 'inherit' }}>{(val || 0).toLocaleString()}</span>
       ),
     },
     {
@@ -1260,8 +1260,8 @@ export const Inventory: React.FC = () => {
       dataIndex: 'sampleQty',
       key: 'sampleQty',
       width: 100,
-      render: (val: number, record: StockItem) => (
-        <span style={{ color: val > 0 ? '#8B5CF6' : 'inherit' }}>{val || 0} {record.product.uom}</span>
+      render: (val: number) => (
+        <span style={{ color: val > 0 ? '#8B5CF6' : 'inherit' }}>{(val || 0).toLocaleString()}</span>
       ),
     },
     {
@@ -1269,8 +1269,8 @@ export const Inventory: React.FC = () => {
       dataIndex: 'focQty',
       key: 'focQty',
       width: 95,
-      render: (val: number, record: StockItem) => (
-        <span style={{ color: val > 0 ? '#EC4899' : 'inherit' }}>{val || 0} {record.product.uom}</span>
+      render: (val: number) => (
+        <span style={{ color: val > 0 ? '#EC4899' : 'inherit' }}>{(val || 0).toLocaleString()}</span>
       ),
     },
     {
@@ -1283,7 +1283,7 @@ export const Inventory: React.FC = () => {
           : (record.damagedQty || 0);
         return (
           <span style={{ color: damaged > 0 ? '#EF4444' : 'inherit', fontWeight: damaged > 0 ? 600 : 'normal' }}>
-            {damaged} {record.product.uom}
+            {damaged.toLocaleString()}
           </span>
         );
       },
@@ -1299,7 +1299,7 @@ export const Inventory: React.FC = () => {
         const available = Math.max(0, record.quantity - record.reservedQty - damaged);
         return (
           <strong style={{ color: available > record.safetyStock ? '#10B981' : '#EF4444' }}>
-            {available} {record.product.uom}
+            {available.toLocaleString()}
           </strong>
         );
       },
